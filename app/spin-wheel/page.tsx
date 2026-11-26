@@ -78,11 +78,42 @@ const fitText = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxP
   return t + "…";
 };
 
+// Prize pictures are uploaded large (often 1000–1700 px) but drawn ~50 px wide. Shrinking that in one
+// drawImage step looks jagged/broken, worst on phones (Safari smooths at "low" quality). So each picture
+// is shrunk once, in halving steps, to the exact pixel size it is shown at, and that copy is reused
+// on every frame of the spin. Display size and position are unchanged.
+const sharpCache = new WeakMap<HTMLImageElement, { key: string; c: HTMLCanvasElement }>();
+const sharpImage = (img: HTMLImageElement, tw: number, th: number): CanvasImageSource => {
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  if (iw <= tw * 2 && ih <= th * 2) return img; // close to display size: draw as is
+  const key = `${tw}x${th}`;
+  const hit = sharpCache.get(img);
+  if (hit && hit.key === key) return hit.c;
+  try {
+    let cur: CanvasImageSource = img, cw = iw, ch = ih;
+    while (cw > tw || ch > th) {
+      const nw = Math.max(tw, Math.round(cw / 2)), nh = Math.max(th, Math.round(ch / 2));
+      const c = document.createElement("canvas");
+      c.width = nw; c.height = nh;
+      const x = c.getContext("2d");
+      if (!x) return img;
+      x.imageSmoothingEnabled = true;
+      x.imageSmoothingQuality = "high";
+      x.drawImage(cur, 0, 0, nw, nh);
+      cur = c; cw = nw; ch = nh;
+    }
+    sharpCache.set(img, { key, c: cur as HTMLCanvasElement });
+    return cur;
+  } catch {
+    return img;
+  }
+};
+
 const drawSliceContent = (
   ctx: CanvasRenderingContext2D,
-  o: { size: number; wheelR: number; sliceAngle: number; label: string; textColor: string; img: HTMLImageElement | null; t: ImgTransform }
+  o: { size: number; wheelR: number; sliceAngle: number; label: string; textColor: string; img: HTMLImageElement | null; t: ImgTransform; pxRatio: number }
 ) => {
-  const { size, wheelR, sliceAngle, label, textColor, img, t } = o;
+  const { size, wheelR, sliceAngle, label, textColor, img, t, pxRatio } = o;
   const hasImg = !!img && img.naturalWidth > 0;
 
   if (hasImg && img) {
@@ -90,13 +121,16 @@ const drawSliceContent = (
     const ratio = img.naturalWidth / img.naturalHeight;
     const w = ratio >= 1 ? base : base * ratio;
     const h = ratio >= 1 ? base / ratio : base;
+    const src = sharpImage(img, Math.max(1, Math.round(w * pxRatio)), Math.max(1, Math.round(h * pxRatio)));
     ctx.save();
     ctx.translate(wheelR * (WHEEL.IMG_POS + t.img_x / 100), wheelR * (t.img_y / 100));
     ctx.rotate(Math.PI / 2 + (t.img_rotate * Math.PI) / 180);
     ctx.shadowColor = "rgba(0,0,0,0.45)";
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 2;
-    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
 
@@ -215,7 +249,14 @@ export default function SpinWheelPage() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const size = canvas.width;
+    // Draw in the same 380-unit space as before, but back the canvas with real screen pixels
+    // (phones are 2–3× ) so the wheel and prize pictures are not upscaled and blurred.
+    const pxRatio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+    const px = Math.round(WHEEL.SIZE * pxRatio);
+    if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
+    ctx.setTransform(pxRatio, 0, 0, pxRatio, 0, 0);
+
+    const size = WHEEL.SIZE;
     const cx = size / 2;
     const cy = size / 2;
     const outerR = size / 2 - 6;
@@ -334,6 +375,7 @@ export default function SpinWheelPage() {
         label: p.label,
         textColor: prizeMode ? readableText(base) : wt.wheel_text,
         img: loadedImages[p.id] || null,
+        pxRatio,
         t: { img_scale: p.img_scale ?? 100, img_x: p.img_x ?? 0, img_y: p.img_y ?? 0, img_rotate: p.img_rotate ?? 0 },
       });
       ctx.restore();
