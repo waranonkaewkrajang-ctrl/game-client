@@ -19,7 +19,10 @@ export const config = {
   matcher: [
     "/lobby/:path*",
     "/wallet/:path*",
-    "/profile/:path*",
+    // public/profile/artwork/* are static pictures (also on /login): never gate them, or the
+    // image optimizer gets a redirect to /login and the pictures break.
+    "/profile",
+    "/profile/((?!artwork/).*)",
     "/promotions/:path*",
     "/history/:path*",
     "/spin-wheel/:path*",
