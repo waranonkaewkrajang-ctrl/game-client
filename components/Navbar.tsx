@@ -44,6 +44,7 @@ export default function Navbar() {
   useEffect(() => {
     if (session) {
       const fetchBalance = () => {
+        if (!localStorage.getItem("user_token")) return; // signed out meanwhile: no request that can only fail
         api.get("/wallet/balance").then((res) => setBalance(res.data.data.balance)).catch(() => {});
       };
 
