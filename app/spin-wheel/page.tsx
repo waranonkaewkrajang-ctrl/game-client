@@ -102,12 +102,12 @@ const ART = "/images/lucky-wheel/opt";
 const WHEEL = { SIZE: 380, RIM: 44, IMG_BASE: 0.13, IMG_POS: 0.58, LABEL_RIM: 0.87 };
 type ImgTransform = { img_scale: number; img_x: number; img_y: number; img_rotate: number };
 
-const fitText = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxPx: number, minPx: number) => {
+const fitText = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxPx: number, minPx: number, font = "sans-serif") => {
   let px = maxPx;
-  ctx.font = `bold ${px}px sans-serif`;
+  ctx.font = `bold ${px}px ${font}`;
   while (px > minPx && ctx.measureText(text).width > maxW) {
     px -= 0.5;
-    ctx.font = `bold ${px}px sans-serif`;
+    ctx.font = `bold ${px}px ${font}`;
   }
   if (ctx.measureText(text).width <= maxW) return text;
   let t = text;
@@ -174,11 +174,44 @@ const drawSliceContent = (
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   if (hasImg) {
-    const r = wheelR * WHEEL.LABEL_RIM;
-    const maxW = 2 * r * Math.sin(Math.min(sliceAngle / 2, Math.PI / 2)) * 0.8;
+    // ชื่อรางวัลแนวโค้งริมวง ใช้ฟอนต์เว็บ (Kanit) ตัวหนา · ยาวเกินแบ่ง 2 บรรทัดที่วรรคแทนการย่อจนเล็ก/ตัด "…"
+    const chord = (rad: number) => 2 * rad * Math.sin(Math.min(sliceAngle / 2, Math.PI / 2)) * 0.84;
+    const setPx = (px: number) => { ctx.font = `700 ${px}px ${font}`; };
+    const fits = (text: string, px: number, maxW: number) => { setPx(px); return ctx.measureText(text).width <= maxW; };
+    const fitPx = (text: string, maxW: number, maxPx: number, minPx: number) => {
+      let px = maxPx;
+      while (px > minPx && !fits(text, px, maxW)) px -= 0.25;
+      return px;
+    };
+    const big = size * 0.034, min1 = size * 0.028, min2 = size * 0.024;
+    let r = wheelR * WHEEL.LABEL_RIM; // บรรทัดเดียว: ปลายข้อความไม่ชนขอบทอง
+    let lines: string[] = [label];
+    let px = fitPx(label, chord(r), big, min1);
+    if (!fits(label, px, chord(r))) {
+      // วรรคที่ใกล้กลางข้อความที่สุด → 2 บรรทัดสมดุล
+      let cut = -1;
+      for (let i = 0; i < label.length; i++) if (label[i] === " " && (cut < 0 || Math.abs(i - label.length / 2) < Math.abs(cut - label.length / 2))) cut = i;
+      if (cut > 0) {
+        r = wheelR * 0.9; // 2 บรรทัด: บรรทัดนอกชิดริมขึ้นเพื่อไม่ทับรูปรางวัล
+        lines = [label.slice(0, cut), label.slice(cut + 1)];
+        // บรรทัดนอกอยู่ที่รัศมี r เท่าบรรทัดเดียว (ไม่ล้นไปใต้กรอบทอง) บรรทัดในขยับเข้าหาศูนย์กลาง
+        px = Math.min(fitPx(lines[0], chord(r), big, min2), fitPx(lines[1], chord(r - big * 1.04), big, min2));
+      }
+    }
+    setPx(px);
+    const lh = px * 1.04;
+    const dark = textColor.toLowerCase() !== "#ffffff";
+    ctx.shadowColor = dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = px * 0.18;
     ctx.translate(r, 0);
     ctx.rotate(Math.PI / 2);
-    ctx.fillText(fitText(ctx, label, maxW, size * 0.03, size * 0.017), 0, 0);
+    lines.forEach((line, i) => {
+      const y = i * lh; // บรรทัดแรกอยู่ด้านนอก (ริมวง) บรรทัดถัดไปเข้าหาศูนย์กลาง
+      const maxW = chord(r - y);
+      const text = fits(line, px, maxW) ? line : fitText(ctx, line, maxW, px, px, font);
+      setPx(px);
+      ctx.fillText(text, 0, y);
+    });
   } else {
     // ช่องที่ไม่มีรูป: ตัวหนังสือตั้งตรงตามจอเสมอ แบบในดีไซน์ (ยาวเกินแบ่ง 2 บรรทัดที่วรรค)
     const r = wheelR * 0.63;
@@ -195,7 +228,7 @@ const drawSliceContent = (
     const sp = label.indexOf(" ");
     const px1 = fitPx(label, size * 0.048, size * 0.036);
     if (sp < 0 || ctx.measureText(label).width <= maxW) {
-      ctx.fillText(ctx.measureText(label).width <= maxW ? label : fitText(ctx, label, maxW, px1, size * 0.026), 0, 0);
+      ctx.fillText(ctx.measureText(label).width <= maxW ? label : fitText(ctx, label, maxW, px1, size * 0.026, font), 0, 0);
     } else {
       const a = label.slice(0, sp);
       const b = label.slice(sp + 1);
@@ -420,6 +453,16 @@ export default function SpinWheelPage() {
     const ro = new ResizeObserver(() => drawWheel(angleRef.current * Math.PI / 180));
     ro.observe(canvas);
     return () => ro.disconnect();
+  }, [drawWheel]);
+  // ฟอนต์เว็บ (Kanit) โหลดเสร็จหลังวาดรอบแรก → วาดใหม่ ไม่งั้นชื่อรางวัลค้างเป็นฟอนต์สำรองของเครื่อง
+  useEffect(() => {
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    if (!fonts) return;
+    let alive = true;
+    const redraw = () => { if (alive) drawWheel(angleRef.current * Math.PI / 180); };
+    fonts.ready.then(redraw).catch(() => {});
+    fonts.addEventListener?.("loadingdone", redraw);
+    return () => { alive = false; fonts.removeEventListener?.("loadingdone", redraw); };
   }, [drawWheel]);
   useEffect(() => () => { if (spinAnimRef.current) cancelAnimationFrame(spinAnimRef.current); }, []);
 
