@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import api from "@/lib/api";
 import Swal from "sweetalert2";
 import { getEcho } from "@/lib/echo";
 import { escapeHtml } from "@/lib/safe-html";
 import { useTranslation } from "react-i18next";
+import WithdrawPanel from "./WithdrawPanel";
+import type { WithdrawalRow } from "./withdrawStatus";
 
 interface FinanceSettings {
   min_deposit: number;
@@ -34,8 +36,17 @@ function WalletContent() {
   const router = useRouter();
   const { t } = useTranslation();
   const [wallet, setWallet] = useState<any>(null);
-  const [tab, setTab] = useState<"deposit" | "withdraw">("deposit");
+  const searchParams = useSearchParams();
+  // the navbar links to /wallet?tab=withdraw / ?tab=deposit — open the tab the link asked for
+  const [tab, setTab] = useState<"deposit" | "withdraw">(searchParams.get("tab") === "withdraw" ? "withdraw" : "deposit");
   const [amount, setAmount] = useState("");
+  // also when the link is tapped while this page is already open (same route, new ?tab=)
+  const tabParam = searchParams.get("tab");
+  const [seenTabParam, setSeenTabParam] = useState(tabParam);
+  if (tabParam !== seenTabParam) {
+    setSeenTabParam(tabParam);
+    if (tabParam === "withdraw" || tabParam === "deposit") { setTab(tabParam); setAmount(""); }
+  }
   const [channel, setChannel] = useState("bank_transfer");
   const [loading, setLoading] = useState(false);
   const [userData, setUserData] = useState<any>(null);
@@ -46,9 +57,10 @@ function WalletContent() {
     amounts: [100, 300, 500, 1000, 5000],
   });
   const [selectedBank, setSelectedBank] = useState<number>(0);
+  /** row returned by POST /withdrawals — the withdraw panel shows it in the history at once */
+  const [createdWithdrawal, setCreatedWithdrawal] = useState<WithdrawalRow | null>(null);
   const [truewalletAccounts, setTruewalletAccounts] = useState<{phone: string; name: string; is_active: boolean}[]>([]);
 
-  const searchParams = useSearchParams();
   const [selectedPromo, setSelectedPromo] = useState<any>(null);
 
   useEffect(() => {
@@ -223,8 +235,21 @@ function WalletContent() {
     } finally { setLoading(false); }
   };
 
+  // one withdrawal request at a time: the button only turns "loading" after the maintenance check below,
+  // so fast repeated taps used to send several POST /withdrawals (each one deducts credit)
+  const withdrawBusy = useRef(false);
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (withdrawBusy.current) return;
+    withdrawBusy.current = true;
+    try {
+      await submitWithdraw();
+    } finally {
+      withdrawBusy.current = false;
+    }
+  };
+
+  const submitWithdraw = async () => {
     const val = parseFloat(amount);
     if (!val || val <= 0) return;
     // ask the server each time: the admin can switch "ปิดปรับปรุงถอนเงิน" on/off at any moment
@@ -248,7 +273,8 @@ function WalletContent() {
     }
     setLoading(true);
     try {
-      await api.post("/withdrawals", { amount: val });
+      const res = await api.post("/withdrawals", { amount: val });
+      if (res.data?.data?.id) setCreatedWithdrawal(res.data.data);
       Swal.fire({ icon: "success", title: "แจ้งถอนเงินสำเร็จ", text: "รอ Admin อนุมัติ", timer: 2000, showConfirmButton: false });
       setAmount("");
       fetchWallet();
@@ -286,10 +312,10 @@ function WalletContent() {
 
       <div className="page-content mt-4 md:mt-6" style={{ position: "relative", zIndex: 10 }}>
         <div className="flex justify-center">
-          <div className="flex gap-2 flex-col w-full max-w-[860px] mx-auto px-3 md:px-4">
+          <div className={`flex gap-2 flex-col w-full ${tab === "withdraw" ? "max-w-[1120px]" : "max-w-[860px]"} mx-auto px-3 md:px-4`}>
 
-            {/* Header: Tabs */}
-            <div className="flex items-center gap-2">
+            {/* Header: Tabs (kept at the deposit width on both tabs) */}
+            <div className="flex items-center gap-2 w-full max-w-[828px] mx-auto">
               <button onClick={() => router.push("/lobby")} className="cursor-pointer inline-flex items-center justify-center size-9 rounded-full border-2 border-[#2B3259] text-white bg-[#181C31]">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
               </button>
@@ -387,6 +413,23 @@ function WalletContent() {
 
            {/* Content */}
             <div className="mt-5 md:mt-6 w-full">
+              {tab === "withdraw" ? (
+              <form onSubmit={handleWithdraw} className="w-full">
+                <WithdrawPanel
+                  balance={wallet ? Number(wallet.balance) : null}
+                  minWithdraw={finance.min_withdraw}
+                  maxWithdraw={finance.max_withdraw}
+                  amounts={finance.amounts}
+                  userData={userData}
+                  amount={amount}
+                  onAmountChange={setAmount}
+                  onAddAmount={addAmount}
+                  onCancel={() => setAmount("")}
+                  loading={loading}
+                  createdRow={createdWithdrawal}
+                />
+              </form>
+              ) : (
               <form onSubmit={tab === "deposit" ? handleDeposit : handleWithdraw} className="flex flex-col md:flex-row gap-5 md:gap-6 w-full">
 
                 {/* Left: Payment Methods (เปลี่ยนเป็นกล่อง 3D) */}
@@ -474,20 +517,6 @@ function WalletContent() {
                 {/* Right: Amount & Action */}
                 <div className="flex flex-col w-full flex-1 gap-4 md:gap-6">
 
-                  {/* บัญชีลูกค้า (ถอน) - ปรับเป็นแบบบุ๋ม */}
-                  {tab === "withdraw" && userData && (
-                    <div>
-                      <label className="text-sm font-semibold text-white mb-2 block px-2 tracking-wide">{t("wallet.receivingAccount")}</label>
-                      <div className="flex items-center gap-3 p-4 finance-inner-box">
-                        <img alt="Bank" width="32" height="32" className="shrink-0 rounded-md bg-white object-contain p-0.5 shadow-md" src={`https://fs.cdnrc.com/payment-layout/iconbank/${userData.bank_code || 'BAY'}.png`} onError={(e) => { e.currentTarget.src = "https://fs.cdnrc.com/payment-layout/svg/bank.svg"; }} />
-                        <div className="flex-1 min-w-0">
-                          <div className="text-white text-sm font-semibold truncate">{userData.bank_name || t("wallet.myAccount")}</div>
-                          <div className="text-[#fbcfe8] text-xs">{userData.bank_code} — {userData.bank_account}</div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
                   {/* กรอกจำนวนเงิน (เปลี่ยนเป็นกล่อง 3D) */}
                   <div className="finance-card flex flex-col gap-3 p-4 md:p-5">
 
@@ -548,6 +577,7 @@ function WalletContent() {
                 </div>
 
               </form>
+              )}
             </div>
 
           </div>
