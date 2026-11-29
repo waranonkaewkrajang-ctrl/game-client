@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -27,7 +27,11 @@ export default function LoginPage() {
   const [step, setStep] = useState<"login" | "2fa">("login");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  /** login accepted: keep the "กำลังพาเข้าสู่ระบบ" overlay up until the next page replaces this one */
+  const [redirecting, setRedirecting] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  /** set synchronously on submit, so a second tap before React re-renders the disabled button sends nothing */
+  const submitting = useRef(false);
 
   // already signed in (e.g. sent here by proxy.ts before the marker cookie existed): restore the marker and continue
   useEffect(() => {
@@ -43,6 +47,8 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setLoading(true);
     try {
       const res = await api.post("/auth/login", { username, password });
@@ -53,6 +59,7 @@ export default function LoginPage() {
         localStorage.setItem("user_token", res.data.data.token);
         localStorage.setItem("user_data", JSON.stringify(res.data.data.user));
         markSignedIn();
+        setRedirecting(true);
         router.push(nextPathAfterLogin());
       }
     } catch (err) {
@@ -64,17 +71,20 @@ export default function LoginPage() {
         color: "#e2e8f0",
         confirmButtonColor: "#7c3aed"
       });
-    } finally { setLoading(false); }
+    } finally { setLoading(false); submitting.current = false; }
   };
 
   const handleVerify2FA = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setLoading(true);
     try {
       const res = await api.post("/auth/verify-2fa", { two_factor_token: twoFactorToken, otp });
       localStorage.setItem("user_token", res.data.data.token);
       localStorage.setItem("user_data", JSON.stringify(res.data.data.user));
       markSignedIn();
+      setRedirecting(true);
       router.push(nextPathAfterLogin());
     } catch {
       Swal.fire({
@@ -84,7 +94,7 @@ export default function LoginPage() {
         color: "#e2e8f0",
         confirmButtonColor: "#7c3aed"
       });
-    } finally { setLoading(false); }
+    } finally { setLoading(false); submitting.current = false; }
   };
 
   const showForgot = (e: React.MouseEvent) => {
@@ -124,8 +134,24 @@ export default function LoginPage() {
     });
   };
 
+  const overlay = loading || redirecting;
+
   return (
     <main className={styles.page}>
+      {overlay && (
+        <div className={styles.overlay} role="status" aria-live="polite">
+          <div className={styles.overlayCard}>
+            {/* speed chevrons: pure CSS, runs only while the real login request / route change is in flight */}
+            <div className={styles.chevrons} aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <p className={styles.overlayTitle}>กำลังพาเข้าสู่ระบบ</p>
+            <p className={styles.overlayText}>กรุณารอสักครู่...</p>
+          </div>
+        </div>
+      )}
       <div className={styles.shell}>
         {/* Brand artwork and member introduction */}
         <section className={styles.showcase} aria-label="SNAKE168">
@@ -230,7 +256,7 @@ export default function LoginPage() {
                   <a href="#" onClick={showForgot} className={styles.link}>ลืมรหัสผ่าน?</a>
                 </div>
 
-                <button type="submit" className={styles.submit} disabled={loading}>
+                <button type="submit" className={styles.submit} disabled={loading || redirecting}>
                   <span className={styles.submitInner}>
                     {loading ? (
                       <><span className={styles.spinner} aria-hidden="true" /><span>กำลังเข้าสู่ระบบ…</span></>
@@ -275,7 +301,7 @@ export default function LoginPage() {
                   autoFocus
                 />
 
-                <button type="submit" className={styles.submit} disabled={loading || otp.length !== 6}>
+                <button type="submit" className={styles.submit} disabled={loading || redirecting || otp.length !== 6}>
                   <span className={styles.submitInner}>
                     {loading ? <><span className={styles.spinner} aria-hidden="true" /><span>กำลังตรวจสอบ…</span></> : "ยืนยันรหัส OTP"}
                   </span>
