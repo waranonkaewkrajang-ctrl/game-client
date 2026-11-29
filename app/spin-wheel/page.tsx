@@ -144,6 +144,15 @@ const sharpImage = (img: HTMLImageElement, tw: number, th: number): CanvasImageS
   }
 };
 
+// ฟอนต์ชื่อรางวัลบน canvas: Kanit ตัวเดียว + sans-serif
+// (ไม่ใช้ลิสต์ฟอนต์ของ body — มี Inter และ "Kanit Fallback" ที่ปรับขนาด ซึ่ง Safari วัดความกว้างกับวาดจริงไม่เท่ากัน ตัวหนังสือเลยล้นช่อง)
+const wheelFont = () => {
+  if (typeof document === "undefined") return "sans-serif";
+  const v = getComputedStyle(document.documentElement).getPropertyValue("--font-kanit") || getComputedStyle(document.body).getPropertyValue("--font-kanit");
+  const first = v.split(",")[0]?.trim();
+  return first ? `${first}, sans-serif` : "Kanit, sans-serif";
+};
+
 const drawSliceContent = (
   ctx: CanvasRenderingContext2D,
   o: { size: number; wheelR: number; sliceAngle: number; label: string; textColor: string; img: HTMLImageElement | null; t: ImgTransform; mid?: number; font?: string }
@@ -174,6 +183,12 @@ const drawSliceContent = (
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   if (hasImg) {
+    // ชื่อแนวโค้งอยู่ในช่องของตัวเองเสมอ: ไม่ล้นไปใต้กรอบทองหรือช่องข้างๆ ไม่ว่าเบราว์เซอร์จะวัดฟอนต์ต่างกันแค่ไหน
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, wheelR * 0.975, -sliceAngle / 2, sliceAngle / 2);
+    ctx.closePath();
+    ctx.clip();
     // ชื่อรางวัลแนวโค้งริมวง ใช้ฟอนต์เว็บ (Kanit) ตัวหนา · ยาวเกินแบ่ง 2 บรรทัดที่วรรคแทนการย่อจนเล็ก/ตัด "…"
     const chord = (rad: number) => 2 * rad * Math.sin(Math.min(sliceAngle / 2, Math.PI / 2)) * 0.84;
     const setPx = (px: number) => { ctx.font = `700 ${px}px ${font}`; };
@@ -392,7 +407,7 @@ export default function SpinWheelPage() {
     const wheelR = size / 2 - 44; // = outerR - 38 เดิม (ตรงกับตัวแก้ภาพหลังบ้าน)
     const sliceAngle = (2 * Math.PI) / prizes.length;
     const prizeMode = wt.wheel_slice_mode === "prize";
-    const labelFont = getComputedStyle(document.body).fontFamily || "sans-serif";
+    const labelFont = wheelFont();
 
     ctx.clearRect(0, 0, size, size);
 
@@ -461,6 +476,9 @@ export default function SpinWheelPage() {
     let alive = true;
     const redraw = () => { if (alive) drawWheel(angleRef.current * Math.PI / 180); };
     fonts.ready.then(redraw).catch(() => {});
+    // canvas ไม่สั่งโหลดฟอนต์เว็บเองในบางเบราว์เซอร์ (Safari) → สั่งโหลด Kanit 600/700 ที่ใช้วาดชื่อ แล้ววาดใหม่
+    const f = wheelFont();
+    Promise.all([fonts.load(`700 16px ${f}`, "กขค ABC 123"), fonts.load(`600 16px ${f}`, "กขค ABC 123")]).then(redraw).catch(() => {});
     fonts.addEventListener?.("loadingdone", redraw);
     return () => { alive = false; fonts.removeEventListener?.("loadingdone", redraw); };
   }, [drawWheel]);
