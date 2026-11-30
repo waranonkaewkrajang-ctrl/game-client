@@ -102,19 +102,6 @@ const ART = "/images/lucky-wheel/opt";
 const WHEEL = { SIZE: 380, RIM: 44, IMG_BASE: 0.13, IMG_POS: 0.58, LABEL_RIM: 0.87 };
 type ImgTransform = { img_scale: number; img_x: number; img_y: number; img_rotate: number };
 
-const fitText = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxPx: number, minPx: number, font = "sans-serif") => {
-  let px = maxPx;
-  ctx.font = `bold ${px}px ${font}`;
-  while (px > minPx && ctx.measureText(text).width > maxW) {
-    px -= 0.5;
-    ctx.font = `bold ${px}px ${font}`;
-  }
-  if (ctx.measureText(text).width <= maxW) return text;
-  let t = text;
-  while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1);
-  return t + "…";
-};
-
 // รูปรางวัลที่อัปโหลดมักใหญ่ 1000–1700 px แต่แสดงแค่ ~50 px — ย่อทีเดียวด้วย drawImage จะแตกเป็นขั้นบันได
 // (มือถือ/Safari ย่อคุณภาพต่ำ) จึงย่อทีละครึ่งด้วยคุณภาพสูงครั้งเดียวต่อรูปให้เท่าขนาดพิกเซลจริงที่แสดง แล้วใช้ซ้ำทุกเฟรมตอนหมุน
 const sharpCache = new WeakMap<HTMLImageElement, { key: string; c: HTMLCanvasElement }>();
@@ -153,6 +140,53 @@ const wheelFont = () => {
   return first ? `${first}, sans-serif` : "Kanit, sans-serif";
 };
 
+// ความกว้าง "หมึกจริง" ของข้อความ: วาดลง canvas ซ่อนแล้วสแกนพิกเซล แล้วใช้ภาพนั้นวาดลงวงล้อ
+// Safari บน iPhone ให้ measureText แคบกว่าที่วาดจริง (เช่น ตัวหนาจำลอง) ชื่อรางวัลจึงล้นช่อง — วิธีนี้ไม่พึ่ง measureText
+// ภาพข้อความทำที่ความละเอียดจอจริง (scale) จึงคมเท่า fillText และแคชไว้ ไม่ทำซ้ำทุกเฟรมตอนหมุน
+type Ink = { c: HTMLCanvasElement; w: number; h: number };
+const inkCache = new Map<string, Ink>();
+const inkText = (text: string, px: number, weight: number, font: string, color: string, scale: number): Ink | null => {
+  const key = `${text}|${px}|${weight}|${font}|${color}|${scale}`;
+  const hit = inkCache.get(key);
+  if (hit) return hit;
+  try {
+    const s = Math.max(1, scale);
+    const c = document.createElement("canvas");
+    let x = c.getContext("2d");
+    if (!x) return null;
+    const f = `${weight} ${px * s}px ${font}`;
+    x.font = f;
+    const W = Math.ceil(x.measureText(text).width * 1.6 + px * s * 3);
+    const H = Math.ceil(px * s * 2.6);
+    c.width = W;
+    c.height = H;
+    x = c.getContext("2d");
+    if (!x) return null;
+    x.font = f;
+    x.fillStyle = color;
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText(text, W / 2, H / 2);
+    const d = x.getImageData(0, 0, W, H).data;
+    let L = W, R = -1;
+    for (let yy = 0; yy < H; yy++) {
+      const row = yy * W * 4;
+      for (let xx = 0; xx < W; xx++) if (d[row + xx * 4 + 3] > 10) { if (xx < L) L = xx; if (xx > R) R = xx; }
+    }
+    if (R < L) return null;
+    const o = document.createElement("canvas");
+    o.width = R - L + 1;
+    o.height = H;
+    o.getContext("2d")?.drawImage(c, L, 0, o.width, H, 0, 0, o.width, H);
+    const ink = { c: o, w: o.width / s, h: H / s };
+    if (inkCache.size > 300) inkCache.clear();
+    inkCache.set(key, ink);
+    return ink;
+  } catch {
+    return null;
+  }
+};
+
 const drawSliceContent = (
   ctx: CanvasRenderingContext2D,
   o: { size: number; wheelR: number; sliceAngle: number; label: string; textColor: string; img: HTMLImageElement | null; t: ImgTransform; mid?: number; font?: string }
@@ -182,6 +216,22 @@ const drawSliceContent = (
   ctx.fillStyle = textColor;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  const tm = ctx.getTransform();
+  const pr = Math.hypot(tm.a, tm.b) || 1; // พิกเซล canvas ต่อ 1 หน่วยวาด
+  // วาดหลายบรรทัดจากภาพหมึกจริง ย่อทุกบรรทัดด้วยอัตราเดียวกันจนทุกบรรทัดไม่เกิน maxW ของมัน
+  const drawLines = (lines: string[], px: number, weight: number, ys: number[], maxWs: number[]) => {
+    const inks = lines.map((l) => inkText(l, px, weight, font, textColor, pr));
+    if (inks.some((k) => !k)) {
+      ctx.font = `${weight} ${px}px ${font}`;
+      lines.forEach((l, i) => ctx.fillText(l, 0, ys[i], maxWs[i]));
+      return;
+    }
+    const f = Math.min(1, ...inks.map((k, i) => maxWs[i] / (k as Ink).w));
+    inks.forEach((k, i) => {
+      const ink = k as Ink;
+      ctx.drawImage(ink.c, (-ink.w * f) / 2, ys[i] * f - (ink.h * f) / 2, ink.w * f, ink.h * f);
+    });
+  };
   if (hasImg) {
     // ชื่อแนวโค้งอยู่ในช่องของตัวเองเสมอ: ไม่ล้นไปใต้กรอบทองหรือช่องข้างๆ ไม่ว่าเบราว์เซอร์จะวัดฟอนต์ต่างกันแค่ไหน
     ctx.beginPath();
@@ -220,13 +270,9 @@ const drawSliceContent = (
     ctx.shadowBlur = px * 0.18;
     ctx.translate(r, 0);
     ctx.rotate(Math.PI / 2);
-    lines.forEach((line, i) => {
-      const y = i * lh; // บรรทัดแรกอยู่ด้านนอก (ริมวง) บรรทัดถัดไปเข้าหาศูนย์กลาง
-      const maxW = chord(r - y);
-      const text = fits(line, px, maxW) ? line : fitText(ctx, line, maxW, px, px, font);
-      setPx(px);
-      ctx.fillText(text, 0, y);
-    });
+    // บรรทัดแรกอยู่ด้านนอก (ริมวง) บรรทัดถัดไปเข้าหาศูนย์กลาง
+    const ys = lines.map((_, i) => i * lh);
+    drawLines(lines, px, 700, ys, ys.map((y) => chord(r - y)));
   } else {
     // ช่องที่ไม่มีรูป: ตัวหนังสือตั้งตรงตามจอเสมอ แบบในดีไซน์ (ยาวเกินแบ่ง 2 บรรทัดที่วรรค)
     const r = wheelR * 0.63;
@@ -243,14 +289,12 @@ const drawSliceContent = (
     const sp = label.indexOf(" ");
     const px1 = fitPx(label, size * 0.048, size * 0.036);
     if (sp < 0 || ctx.measureText(label).width <= maxW) {
-      ctx.fillText(ctx.measureText(label).width <= maxW ? label : fitText(ctx, label, maxW, px1, size * 0.026, font), 0, 0);
+      drawLines([label], px1, 600, [0], [maxW]);
     } else {
       const a = label.slice(0, sp);
       const b = label.slice(sp + 1);
       const px = Math.min(fitPx(a, size * 0.046, size * 0.03), fitPx(b, size * 0.046, size * 0.03));
-      setPx(px);
-      ctx.fillText(a, 0, -px * 0.62);
-      ctx.fillText(b, 0, px * 0.62);
+      drawLines([a, b], px, 600, [-px * 0.62, px * 0.62], [maxW, maxW]);
     }
   }
   ctx.restore();
@@ -474,7 +518,8 @@ export default function SpinWheelPage() {
     const fonts = typeof document !== "undefined" ? document.fonts : undefined;
     if (!fonts) return;
     let alive = true;
-    const redraw = () => { if (alive) drawWheel(angleRef.current * Math.PI / 180); };
+    // ภาพข้อความที่แคชไว้อาจวาดด้วยฟอนต์สำรองก่อน Kanit มา → ล้างแล้ววาดใหม่
+    const redraw = () => { if (!alive) return; inkCache.clear(); drawWheel(angleRef.current * Math.PI / 180); };
     fonts.ready.then(redraw).catch(() => {});
     // canvas ไม่สั่งโหลดฟอนต์เว็บเองในบางเบราว์เซอร์ (Safari) → สั่งโหลด Kanit 600/700 ที่ใช้วาดชื่อ แล้ววาดใหม่
     const f = wheelFont();
