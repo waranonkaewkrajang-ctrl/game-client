@@ -25,7 +25,7 @@ function TeamCrest({ src, name }: { src: string | null; name: string }) {
   );
 }
 
-const NotificationItem = memo(function NotificationItem({ item, read, onOpen }: { item: AppNotification; read: boolean; onOpen: (id: string) => void }) {
+const NotificationItem = memo(function NotificationItem({ item, read, fresh, onOpen }: { item: AppNotification; read: boolean; fresh: boolean; onOpen: (id: string) => void }) {
   const teams = item.title.split(" VS ");
   const body = (
     <>
@@ -47,7 +47,8 @@ const NotificationItem = memo(function NotificationItem({ item, read, onOpen }: 
       {item.action && <span className={styles.action} aria-hidden="true">{item.action} ›</span>}
     </>
   );
-  const className = `${styles.item} ${read ? styles.itemRead : styles.itemUnread}`;
+  // `fresh`: unread when the bell was opened (now counted as read) — keep it highlighted while this panel is open.
+  const className = `${styles.item} ${read && !fresh ? styles.itemRead : styles.itemUnread}`;
   return (
     <li className={styles.row}>
       {item.href ? (
@@ -75,7 +76,20 @@ export default function NotificationBell({ username }: { username: string }) {
   const seenRing = useRef(getNotificationSnapshot().ring);
   const panelId = useId();
 
+  // Ids that were unread when the bell was opened: highlighted in this panel only.
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+
   const openItem = useCallback((id: string) => { markRead(id); setOpen(false); }, []);
+
+  // Opening the bell counts everything in it as seen, so the badge clears with one tap
+  // (no need to open each item). Items that arrive later are still counted as new.
+  const toggle = () => {
+    if (open) { setOpen(false); return; }
+    const current = getNotificationSnapshot();
+    setFresh(new Set(current.items.filter(item => !current.isRead(item.id)).map(item => item.id)));
+    if (current.unread > 0) markAllRead();
+    setOpen(true);
+  };
 
   useEffect(() => startNotifications(username), [username]);
 
@@ -108,7 +122,7 @@ export default function NotificationBell({ username }: { username: string }) {
         title="แจ้งเตือน"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen(value => !value)}
+        onClick={toggle}
       >
         {/* gold bell artwork: transparent cut-out of public/icons/notification-bell.webp (169×192, lossless) */}
         {/* eslint-disable-next-line @next/next/no-img-element -- existing bell artwork, unchanged */}
@@ -128,7 +142,7 @@ export default function NotificationBell({ username }: { username: string }) {
           ) : (
             <ul className={styles.list}>
               {snap.items.map(item => (
-                <NotificationItem key={item.id} item={item} read={snap.isRead(item.id)} onOpen={openItem} />
+                <NotificationItem key={item.id} item={item} read={snap.isRead(item.id)} fresh={fresh.has(item.id)} onOpen={openItem} />
               ))}
             </ul>
           )}
