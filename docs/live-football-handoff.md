@@ -57,7 +57,7 @@
 
 - Live feed: https://api-streaming-channels.askmebet.live/matches-streaming-channel/soccer/live
 - Detail: https://api-streaming-channels.askmebet.live/match/soccer/{matchId}
-- URL player: https://askmebet.live/matches/{matchId}?uid={UUID-v4}
+- URL player: https://askmelive.com/matches/{matchId}?uid={UUID-v4} (ย้ายจาก askmebet.live ซึ่งตอนนี้ 301 ไป askmelive.com — 6 ธ.ค. 2026)
 - JSON.data คืน HTTPS URL ของ GLIVE บน www.87333378.com path /livetv/...
 - ห้าม hardcode URL session เต็มใน source/log/MD เพราะ path มี token/IP/timestamp
 - ไม่แกะ media URL, ไม่ปลอม Origin/Referer และไม่มี proxy ไฟล์วิดีโอ วิดีโอโหลดตรงจาก iframe ผู้ให้บริการ

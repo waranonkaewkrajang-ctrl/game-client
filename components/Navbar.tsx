@@ -44,6 +44,7 @@ export default function Navbar() {
   useEffect(() => {
     if (session) {
       const fetchBalance = () => {
+        if (!localStorage.getItem("user_token")) return; // signed out meanwhile: no request that can only fail
         api.get("/wallet/balance").then((res) => setBalance(res.data.data.balance)).catch(() => {});
       };
 
@@ -78,7 +79,7 @@ export default function Navbar() {
     { href: "/lobby", label: t("nav.enterGame") },
     { href: "/promotions", label: t("nav.promotion") },
     { href: "/wallet", label: t("nav.walletMenu") },
-    { href: "/history", label: t("nav.history") },
+    { href: "/live", label: t("lobby.live") },
   ];
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 

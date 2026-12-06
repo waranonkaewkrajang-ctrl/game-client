@@ -1,9 +1,12 @@
 "use client";
 import { useEffect, useState, useRef, useCallback } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
 import Swal from "sweetalert2";
 import { escapeHtml, safeImageSrc } from "@/lib/safe-html";
+import styles from "./spin-wheel.module.css";
+import { avatarSrc } from "@/app/profile/avatars";
 
 interface Prize {
   id: number; label: string; type: string; value: number;
@@ -17,9 +20,44 @@ interface Winner {
   id: number; username: string; phone_tail: string; prize_label: string;
   prize_type: string; final_value: number; multiplier: number;
   image_url: string | null; created_at: string;
+  /** avatar the member uses on the website ("01"…); older API builds do not send it */
+  avatar_id?: string | null;
+}
+interface Mission {
+  id: number; title: string; description: string | null; type: string; period: string;
+  target: number; progress: number; reward_tickets: number;
+  completed: boolean; claimed: boolean; claimable: boolean;
 }
 
-// ── ธีมวงล้อ (ค่าเริ่มต้น = หน้าตาเดิม) ──
+type ApiError = { response?: { data?: { message?: string } } };
+const apiMessage = (err: unknown) => (err as ApiError)?.response?.data?.message;
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const fmtNum = (v: unknown) => num(v).toLocaleString("th-TH", { maximumFractionDigits: 2 });
+
+// คำอธิบายรางวัล (ตามประเภทที่ตั้งในหลังบ้าน) — ใช้ใน POP UP รางวัลทั้งหมด
+const prizeDetail = (p: Prize) => {
+  switch (p.type) {
+    case "credit": return `เครดิต ${fmtNum(p.value)} บาท`;
+    case "bonus": return `โบนัส ${fmtNum(p.value)} บาท`;
+    case "free_spin": return `ตั๋วหมุนฟรี ${fmtNum(Math.max(1, Math.floor(num(p.value))))} ใบ`;
+    case "points": return `เพชร ${fmtNum(Math.max(1, Math.floor(num(p.value))))}`;
+    case "physical": return "ของรางวัลจริง (แอดมินติดต่อกลับ)";
+    case "nothing": return "ไม่ได้รับรางวัล";
+    default: return "";
+  }
+};
+const MULTIPLIED_TYPES = ["credit", "bonus", "free_spin", "points"];
+
+const MISSION_UNIT: Record<string, string> = { deposit_total: "บาท", deposit_count: "ครั้ง", bet_total: "บาท" };
+const POPUP = {
+  background: "#ffffff", color: "#1f2937", confirmButtonColor: "#7c3aed",
+  customClass: { popup: styles.swalPopup, title: styles.swalTitle, htmlContainer: styles.swalHtml, confirmButton: styles.swalBtn },
+} as const;
+
+// ── ธีมวงล้อ (ค่าเริ่มต้น = หน้าตาเดิม; หลังบ้านตั้งได้ที่ /site/theme) ──
 const WHEEL_DEFAULTS = {
   wheel_slice_mode: "theme",
   wheel_slice_a: "#7c3aed",
@@ -41,10 +79,6 @@ const hexRgb = (hex: string) => {
   const h = (hex || "#000000").replace("#", "");
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 };
-const rgbaOf = (hex: string, a: number) => {
-  const [r, g, b] = hexRgb(hex);
-  return `rgba(${r},${g},${b},${a})`;
-};
 // สีเข้มขึ้นสำหรับไล่สีด้านใน (สีเดิมใช้คู่ที่กำหนดไว้เป๊ะ)
 const DARKER: Record<string, string> = { "#7c3aed": "#6d28d9", "#5b21b6": "#4c1d95", "#4c1d95": "#2e1065" };
 const darker = (hex: string) => {
@@ -62,30 +96,18 @@ const readableText = (hex: string) => {
 
 
 // ── วาดภาพ + ชื่อในช่อง (ต้องตรงกับตัวแก้ภาพหลังบ้าน prizeImageEditor.ts) ──
+// ชุดรูปตกแต่ง 3D (ตัด/ย่อจาก public/images/lucky-wheel/*.webp)
+const ART = "/images/lucky-wheel/opt";
+
 const WHEEL = { SIZE: 380, RIM: 44, IMG_BASE: 0.13, IMG_POS: 0.58, LABEL_RIM: 0.87 };
 type ImgTransform = { img_scale: number; img_x: number; img_y: number; img_rotate: number };
 
-const fitText = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxPx: number, minPx: number) => {
-  let px = maxPx;
-  ctx.font = `bold ${px}px sans-serif`;
-  while (px > minPx && ctx.measureText(text).width > maxW) {
-    px -= 0.5;
-    ctx.font = `bold ${px}px sans-serif`;
-  }
-  if (ctx.measureText(text).width <= maxW) return text;
-  let t = text;
-  while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1);
-  return t + "…";
-};
-
-// Prize pictures are uploaded large (often 1000–1700 px) but drawn ~50 px wide. Shrinking that in one
-// drawImage step looks jagged/broken, worst on phones (Safari smooths at "low" quality). So each picture
-// is shrunk once, in halving steps, to the exact pixel size it is shown at, and that copy is reused
-// on every frame of the spin. Display size and position are unchanged.
+// รูปรางวัลที่อัปโหลดมักใหญ่ 1000–1700 px แต่แสดงแค่ ~50 px — ย่อทีเดียวด้วย drawImage จะแตกเป็นขั้นบันได
+// (มือถือ/Safari ย่อคุณภาพต่ำ) จึงย่อทีละครึ่งด้วยคุณภาพสูงครั้งเดียวต่อรูปให้เท่าขนาดพิกเซลจริงที่แสดง แล้วใช้ซ้ำทุกเฟรมตอนหมุน
 const sharpCache = new WeakMap<HTMLImageElement, { key: string; c: HTMLCanvasElement }>();
 const sharpImage = (img: HTMLImageElement, tw: number, th: number): CanvasImageSource => {
   const iw = img.naturalWidth, ih = img.naturalHeight;
-  if (iw <= tw * 2 && ih <= th * 2) return img; // close to display size: draw as is
+  if (iw <= tw * 2 && ih <= th * 2) return img; // ใกล้ขนาดแสดงแล้ว วาดตรงได้
   const key = `${tw}x${th}`;
   const hit = sharpCache.get(img);
   if (hit && hit.key === key) return hit.c;
@@ -109,11 +131,67 @@ const sharpImage = (img: HTMLImageElement, tw: number, th: number): CanvasImageS
   }
 };
 
+// ฟอนต์ชื่อรางวัลบน canvas: Kanit ตัวเดียว + sans-serif
+// (ไม่ใช้ลิสต์ฟอนต์ของ body — มี Inter และ "Kanit Fallback" ที่ปรับขนาด ซึ่ง Safari วัดความกว้างกับวาดจริงไม่เท่ากัน ตัวหนังสือเลยล้นช่อง)
+const wheelFont = () => {
+  if (typeof document === "undefined") return "sans-serif";
+  const v = getComputedStyle(document.documentElement).getPropertyValue("--font-kanit") || getComputedStyle(document.body).getPropertyValue("--font-kanit");
+  const first = v.split(",")[0]?.trim();
+  return first ? `${first}, sans-serif` : "Kanit, sans-serif";
+};
+
+// ความกว้าง "หมึกจริง" ของข้อความ: วาดลง canvas ซ่อนแล้วสแกนพิกเซล แล้วใช้ภาพนั้นวาดลงวงล้อ
+// Safari บน iPhone ให้ measureText แคบกว่าที่วาดจริง (เช่น ตัวหนาจำลอง) ชื่อรางวัลจึงล้นช่อง — วิธีนี้ไม่พึ่ง measureText
+// ภาพข้อความทำที่ความละเอียดจอจริง (scale) จึงคมเท่า fillText และแคชไว้ ไม่ทำซ้ำทุกเฟรมตอนหมุน
+type Ink = { c: HTMLCanvasElement; w: number; h: number };
+const inkCache = new Map<string, Ink>();
+const inkText = (text: string, px: number, weight: number, font: string, color: string, scale: number): Ink | null => {
+  const key = `${text}|${px}|${weight}|${font}|${color}|${scale}`;
+  const hit = inkCache.get(key);
+  if (hit) return hit;
+  try {
+    const s = Math.max(1, scale);
+    const c = document.createElement("canvas");
+    let x = c.getContext("2d");
+    if (!x) return null;
+    const f = `${weight} ${px * s}px ${font}`;
+    x.font = f;
+    const W = Math.ceil(x.measureText(text).width * 1.6 + px * s * 3);
+    const H = Math.ceil(px * s * 2.6);
+    c.width = W;
+    c.height = H;
+    x = c.getContext("2d");
+    if (!x) return null;
+    x.font = f;
+    x.fillStyle = color;
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText(text, W / 2, H / 2);
+    const d = x.getImageData(0, 0, W, H).data;
+    let L = W, R = -1;
+    for (let yy = 0; yy < H; yy++) {
+      const row = yy * W * 4;
+      for (let xx = 0; xx < W; xx++) if (d[row + xx * 4 + 3] > 10) { if (xx < L) L = xx; if (xx > R) R = xx; }
+    }
+    if (R < L) return null;
+    const o = document.createElement("canvas");
+    o.width = R - L + 1;
+    o.height = H;
+    o.getContext("2d")?.drawImage(c, L, 0, o.width, H, 0, 0, o.width, H);
+    const ink = { c: o, w: o.width / s, h: H / s };
+    if (inkCache.size > 300) inkCache.clear();
+    inkCache.set(key, ink);
+    return ink;
+  } catch {
+    return null;
+  }
+};
+
 const drawSliceContent = (
   ctx: CanvasRenderingContext2D,
-  o: { size: number; wheelR: number; sliceAngle: number; label: string; textColor: string; img: HTMLImageElement | null; t: ImgTransform; pxRatio: number }
+  o: { size: number; wheelR: number; sliceAngle: number; label: string; textColor: string; img: HTMLImageElement | null; t: ImgTransform; mid?: number; font?: string }
 ) => {
-  const { size, wheelR, sliceAngle, label, textColor, img, t, pxRatio } = o;
+  const { size, wheelR, sliceAngle, label, textColor, img, t, mid = 0, font = "sans-serif" } = o;
   const hasImg = !!img && img.naturalWidth > 0;
 
   if (hasImg && img) {
@@ -121,15 +199,15 @@ const drawSliceContent = (
     const ratio = img.naturalWidth / img.naturalHeight;
     const w = ratio >= 1 ? base : base * ratio;
     const h = ratio >= 1 ? base / ratio : base;
-    const src = sharpImage(img, Math.max(1, Math.round(w * pxRatio)), Math.max(1, Math.round(h * pxRatio)));
     ctx.save();
     ctx.translate(wheelR * (WHEEL.IMG_POS + t.img_x / 100), wheelR * (t.img_y / 100));
     ctx.rotate(Math.PI / 2 + (t.img_rotate * Math.PI) / 180);
-    ctx.shadowColor = "rgba(0,0,0,0.45)";
-    ctx.shadowBlur = 8;
+    ctx.shadowColor = "rgba(0,0,0,0.3)";
+    ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 2;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+    const m = ctx.getTransform();
+    const pr = Math.hypot(m.a, m.b) || 1; // พิกเซล canvas ต่อ 1 หน่วยวาด (คงที่แม้หมุน)
+    const src = sharpImage(img, Math.max(1, Math.round(w * pr)), Math.max(1, Math.round(h * pr)));
     ctx.drawImage(src, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
@@ -138,31 +216,136 @@ const drawSliceContent = (
   ctx.fillStyle = textColor;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.shadowColor = "rgba(0,0,0,0.5)";
-  ctx.shadowBlur = 3;
+  const tm = ctx.getTransform();
+  const pr = Math.hypot(tm.a, tm.b) || 1; // พิกเซล canvas ต่อ 1 หน่วยวาด
+  // วาดหลายบรรทัดจากภาพหมึกจริง ย่อทุกบรรทัดด้วยอัตราเดียวกันจนทุกบรรทัดไม่เกิน maxW ของมัน
+  const drawLines = (lines: string[], px: number, weight: number, ys: number[], maxWs: number[]) => {
+    const inks = lines.map((l) => inkText(l, px, weight, font, textColor, pr));
+    if (inks.some((k) => !k)) {
+      ctx.font = `${weight} ${px}px ${font}`;
+      lines.forEach((l, i) => ctx.fillText(l, 0, ys[i], maxWs[i]));
+      return;
+    }
+    const f = Math.min(1, ...inks.map((k, i) => maxWs[i] / (k as Ink).w));
+    inks.forEach((k, i) => {
+      const ink = k as Ink;
+      ctx.drawImage(ink.c, (-ink.w * f) / 2, ys[i] * f - (ink.h * f) / 2, ink.w * f, ink.h * f);
+    });
+  };
   if (hasImg) {
-    const r = wheelR * WHEEL.LABEL_RIM;
-    const maxW = 2 * r * Math.sin(Math.min(sliceAngle / 2, Math.PI / 2)) * 0.8;
+    // ชื่อแนวโค้งอยู่ในช่องของตัวเองเสมอ: ไม่ล้นไปใต้กรอบทองหรือช่องข้างๆ ไม่ว่าเบราว์เซอร์จะวัดฟอนต์ต่างกันแค่ไหน
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, wheelR * 0.975, -sliceAngle / 2, sliceAngle / 2);
+    ctx.closePath();
+    ctx.clip();
+    // ชื่อรางวัลแนวโค้งริมวง ใช้ฟอนต์เว็บ (Kanit) ตัวหนา · ยาวเกินแบ่ง 2 บรรทัดที่วรรคแทนการย่อจนเล็ก/ตัด "…"
+    const chord = (rad: number) => 2 * rad * Math.sin(Math.min(sliceAngle / 2, Math.PI / 2)) * 0.84;
+    const setPx = (px: number) => { ctx.font = `700 ${px}px ${font}`; };
+    const fits = (text: string, px: number, maxW: number) => { setPx(px); return ctx.measureText(text).width <= maxW; };
+    const fitPx = (text: string, maxW: number, maxPx: number, minPx: number) => {
+      let px = maxPx;
+      while (px > minPx && !fits(text, px, maxW)) px -= 0.25;
+      return px;
+    };
+    const big = size * 0.034, min1 = size * 0.028, min2 = size * 0.024;
+    let r = wheelR * WHEEL.LABEL_RIM; // บรรทัดเดียว: ปลายข้อความไม่ชนขอบทอง
+    let lines: string[] = [label];
+    let px = fitPx(label, chord(r), big, min1);
+    if (!fits(label, px, chord(r))) {
+      // วรรคที่ใกล้กลางข้อความที่สุด → 2 บรรทัดสมดุล
+      let cut = -1;
+      for (let i = 0; i < label.length; i++) if (label[i] === " " && (cut < 0 || Math.abs(i - label.length / 2) < Math.abs(cut - label.length / 2))) cut = i;
+      if (cut > 0) {
+        r = wheelR * 0.9; // 2 บรรทัด: บรรทัดนอกชิดริมขึ้นเพื่อไม่ทับรูปรางวัล
+        lines = [label.slice(0, cut), label.slice(cut + 1)];
+        // บรรทัดนอกอยู่ที่รัศมี r เท่าบรรทัดเดียว (ไม่ล้นไปใต้กรอบทอง) บรรทัดในขยับเข้าหาศูนย์กลาง
+        px = Math.min(fitPx(lines[0], chord(r), big, min2), fitPx(lines[1], chord(r - big * 1.04), big, min2));
+      }
+    }
+    setPx(px);
+    const lh = px * 1.04;
+    const dark = textColor.toLowerCase() !== "#ffffff";
+    ctx.shadowColor = dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = px * 0.18;
     ctx.translate(r, 0);
     ctx.rotate(Math.PI / 2);
-    ctx.fillText(fitText(ctx, label, maxW, size * 0.03, size * 0.017), 0, 0);
+    // บรรทัดแรกอยู่ด้านนอก (ริมวง) บรรทัดถัดไปเข้าหาศูนย์กลาง
+    const ys = lines.map((_, i) => i * lh);
+    drawLines(lines, px, 700, ys, ys.map((y) => chord(r - y)));
   } else {
-    ctx.fillText(fitText(ctx, label, wheelR * 0.6, size * 0.024, size * 0.016), wheelR * 0.55, 0);
+    // ช่องที่ไม่มีรูป: ตัวหนังสือตั้งตรงตามจอเสมอ แบบในดีไซน์ (ยาวเกินแบ่ง 2 บรรทัดที่วรรค)
+    const r = wheelR * 0.63;
+    const maxW = Math.min(wheelR * 0.66, 2 * r * Math.sin(Math.min(sliceAngle / 2, Math.PI / 2)) * 0.92);
+    const setPx = (px: number) => { ctx.font = `600 ${px}px ${font}`; };
+    const fitPx = (text: string, maxPx: number, minPx: number) => {
+      let px = maxPx;
+      setPx(px);
+      while (px > minPx && ctx.measureText(text).width > maxW) { px -= 0.5; setPx(px); }
+      return px;
+    };
+    ctx.translate(r, 0);
+    ctx.rotate(-mid);
+    const sp = label.indexOf(" ");
+    const px1 = fitPx(label, size * 0.048, size * 0.036);
+    if (sp < 0 || ctx.measureText(label).width <= maxW) {
+      drawLines([label], px1, 600, [0], [maxW]);
+    } else {
+      const a = label.slice(0, sp);
+      const b = label.slice(sp + 1);
+      const px = Math.min(fitPx(a, size * 0.046, size * 0.03), fitPx(b, size * 0.046, size * 0.03));
+      drawLines([a, b], px, 600, [-px * 0.62, px * 0.62], [maxW, maxW]);
+    }
   }
   ctx.restore();
 };
 
+// ไอคอนเพชร (SVG)
+const GemIcon = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size * 0.86} viewBox="0 0 28 24" aria-hidden="true">
+    <path d="M7 1h14l6 7-13 15L1 8z" fill="#3fb6ff" stroke="#0b5fae" strokeWidth="1.2" strokeLinejoin="round" />
+    <path d="M1 8h26M7 1l4 7 3 15M21 1l-4 7-3 15M11 8l3-7 3 7" fill="none" stroke="#0b5fae" strokeWidth="0.9" strokeLinejoin="round" />
+    <path d="M7.5 2.5h5L10 7.5H3.5z" fill="#bfe8ff" />
+  </svg>
+);
+const TrophyIcon = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 3h10v5a5 5 0 0 1-10 0z" fill="#f5c04a" stroke="#9c5f10" strokeWidth="1.1" />
+    <path d="M7 5H4a3 3 0 0 0 3 5M17 5h3a3 3 0 0 1-3 5" fill="none" stroke="#f5c04a" strokeWidth="1.6" />
+    <path d="M10.5 13h3v3h-3z" fill="#d99a26" /><path d="M8 17h8v3H8z" fill="#f5c04a" stroke="#9c5f10" strokeWidth="1" />
+  </svg>
+);
+const GiftIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="3.5" y="10" width="17" height="11" rx="1.5" fill="#f5c04a" stroke="#9c5f10" strokeWidth="1" />
+    <rect x="2.5" y="7" width="19" height="4" rx="1" fill="#fbd977" stroke="#9c5f10" strokeWidth="1" />
+    <path d="M10.5 7h3v14h-3z" fill="#e3245a" />
+    <path d="M12 7c-2-4-6-4-6-1.5S10 7 12 7zm0 0c2-4 6-4 6-1.5S14 7 12 7z" fill="#e3245a" stroke="#9c0030" strokeWidth="0.7" />
+  </svg>
+);
+const CrownIcon = () => (
+  <svg width="26" height="22" viewBox="0 0 26 22" aria-hidden="true">
+    <path d="M2 6l6 5 5-9 5 9 6-5-2.5 13H4.5z" fill="#f5c04a" stroke="#9c5f10" strokeWidth="1.1" strokeLinejoin="round" />
+    <circle cx="13" cy="13" r="2" fill="#7b2ff2" /><circle cx="7.5" cy="14" r="1.4" fill="#3fb6ff" /><circle cx="18.5" cy="14" r="1.4" fill="#3fb6ff" />
+  </svg>
+);
+const Chevron = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+);
+
+
 export default function SpinWheelPage() {
   const router = useRouter();
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [wt, setWt] = useState<WheelTheme>(WHEEL_DEFAULTS);
   useEffect(() => {
-    const pick = (t: any) => {
+    const pick = (t: Record<string, unknown> | null | undefined) => {
       if (!t) return;
       const o: Partial<WheelTheme> = {};
       (Object.keys(WHEEL_DEFAULTS) as (keyof WheelTheme)[]).forEach((k) => {
-        if (typeof t[k] === "string") (o as any)[k] = t[k];
+        const v = t[k];
+        if (typeof v === "string") o[k] = v;
       });
       setWt({ ...WHEEL_DEFAULTS, ...o });
     };
@@ -176,176 +359,103 @@ export default function SpinWheelPage() {
   const [pointBalance, setPointBalance] = useState(0);
   const [ticketCost, setTicketCost] = useState(1);
   const [pointCost, setPointCost] = useState(500);
-  const [remaining, setRemaining] = useState(0);
+  const [freeRemaining, setFreeRemaining] = useState(0);
   const [enabled, setEnabled] = useState(true);
-  const [freeEnabled, setFreeEnabled] = useState(true);
   const [spinning, setSpinning] = useState(false);
+  const spinLock = useRef(false); // กันกดรัวก่อน state spinning อัปเดต
   const [currentAngle, setCurrentAngle] = useState(0);
   const [loadedImages, setLoadedImages] = useState<Record<number, HTMLImageElement>>({});
   const [winnerScrollY, setWinnerScrollY] = useState(0);
+  const [showAllWinners, setShowAllWinners] = useState(false);
   const angleRef = useRef(0);
   const spinAnimRef = useRef<number | null>(null);
 
   // === Fetch data ===
+  // ค่าทั้งหมดมาจากหลังบ้าน (รางวัล ตัวคูณ ราคาตั๋ว/เพชร หมุนฟรี เปิด/ปิด)
+  const fetchData = useCallback(() => {
+    return api.get("/spin-wheel").then((res) => {
+      const d = res.data.data;
+      const list: Prize[] = d.prizes || [];
+      setPrizes(list);
+      setMultipliers(d.multipliers || []);
+      setTicketBalance(num(d.ticket_balance));
+      setPointBalance(num(d.point_balance));
+      setTicketCost(num(d.ticket_cost) || 1);
+      setPointCost(num(d.point_cost) || 500);
+      setFreeRemaining(num(d.free_remaining ?? 0));
+      setEnabled(d.enabled !== false);
+      return list;
+    }).catch(() => null);
+  }, []);
+
+  const fetchWinners = useCallback(() => {
+    api.get("/spin-wheel/recent-winners").then((res) => {
+      setWinners(res.data.data || []);
+    }).catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!localStorage.getItem("user_token")) { router.push("/login"); return; }
     fetchData();
     fetchWinners();
-  }, []);
-
-  const fetchData = () => {
-    api.get("/spin-wheel").then((res) => {
-      const d = res.data.data;
-      setPrizes(d.prizes || []);
-      setMultipliers(d.multipliers || []);
-      setTicketBalance(d.ticket_balance || 0);
-      setPointBalance(d.point_balance || 0);
-      setTicketCost(d.ticket_cost || 1);
-      setPointCost(d.point_cost || 500);
-      setRemaining(d.remaining || 0);
-      setEnabled(d.enabled);
-      setFreeEnabled(d.free_enabled);
-    }).catch(() => {});
-  };
-
-  const fetchWinners = () => {
-    api.get("/spin-wheel/recent-winners").then((res) => {
-      setWinners(res.data.data || []);
-    }).catch(() => {});
-  };
+  }, [fetchData, fetchWinners, router]);
 
   // === Preload prize images ===
   useEffect(() => {
-    const imgs: Record<number, HTMLImageElement> = {};
     prizes.forEach((p) => {
       if (p.image_url) {
-        const img = new Image();
+        const img = new window.Image();
         img.crossOrigin = "anonymous";
         img.src = p.image_url;
         img.onload = () => {
-          imgs[p.id] = img;
           setLoadedImages((prev) => ({ ...prev, [p.id]: img }));
         };
       }
     });
   }, [prizes]);
 
-  // === Auto scroll winners ===
+  // === Auto scroll winners: เลื่อนทีละแถวทุก 3 วิ (แถวไม่ขาดครึ่ง) ===
   useEffect(() => {
-    if (winners.length === 0) return;
-    const interval = setInterval(() => {
-      setWinnerScrollY((prev) => {
-        const maxScroll = winners.length * 50; // เปลี่ยนจาก 40 เป็น 50
-        return prev >= maxScroll ? 0 : prev + 1;
-      });
-    }, 50);
+    if (winners.length <= 3 || showAllWinners) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const interval = setInterval(() => setWinnerScrollY((i) => i + 1), 3000);
     return () => clearInterval(interval);
-  }, [winners]);
+  }, [winners, showAllWinners]);
+  // ถึงชุดซ้ำแล้วกระโดดกลับแถวแรกแบบไม่มีแอนิเมชัน (หน้าตาเหมือนกันเลยไม่สะดุด)
+  useEffect(() => {
+    if (winners.length === 0 || winnerScrollY < winners.length) return;
+    const t = setTimeout(() => setWinnerScrollY(0), 520);
+    return () => clearTimeout(t);
+  }, [winnerScrollY, winners.length]);
 
-   // === Draw wheel (คุมสีจากหลังบ้าน) ===
+  // === Draw wheel (สีช่อง/ตัวอักษร/ปุ่มกลางคุมจากหลังบ้าน; กรอบทอง+ไฟเป็นของตกแต่ง) ===
   const drawWheel = useCallback((angle: number) => {
     const canvas = canvasRef.current;
     if (!canvas || prizes.length === 0) return;
+    // พิกัดวาดยังเป็น 380 เสมอ (ให้ตรงกับตัวแก้ภาพหลังบ้าน) แต่ความละเอียดจริงของ canvas
+    // = ขนาดที่แสดงบนจอ × devicePixelRatio → 1 พิกเซล canvas = 1 พิกเซลจอ ไม่ถูกเบราว์เซอร์ย่อ/ขยายซ้ำจนเบลอ
+    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    const shown = canvas.getBoundingClientRect().width || WHEEL.SIZE;
+    const px = Math.max(1, Math.round(shown * dpr));
+    if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-
-    // Draw in the same 380-unit space as before, but back the canvas with real screen pixels
-    // (phones are 2–3× ) so the wheel and prize pictures are not upscaled and blurred.
-    const pxRatio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
-    const px = Math.round(WHEEL.SIZE * pxRatio);
-    if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
-    ctx.setTransform(pxRatio, 0, 0, pxRatio, 0, 0);
+    const k = px / WHEEL.SIZE;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high"; // รูปรางวัลที่อัปโหลดใหญ่ถูกย่อลงช่อง — ค่าเริ่มต้น "low" ทำให้แตก/เบลอ
 
     const size = WHEEL.SIZE;
     const cx = size / 2;
     const cy = size / 2;
-    const outerR = size / 2 - 6;
-    const wheelR = outerR - 38;
+    const wheelR = size / 2 - 44; // = outerR - 38 เดิม (ตรงกับตัวแก้ภาพหลังบ้าน)
     const sliceAngle = (2 * Math.PI) / prizes.length;
     const prizeMode = wt.wheel_slice_mode === "prize";
+    const labelFont = wheelFont();
 
     ctx.clearRect(0, 0, size, size);
 
-    // === Outer glow ring ===
-    const glowGrad = ctx.createRadialGradient(cx, cy, outerR - 10, cx, cy, outerR + 10);
-    glowGrad.addColorStop(0, rgbaOf(wt.wheel_glow, 0.3));
-    glowGrad.addColorStop(1, rgbaOf(wt.wheel_glow, 0));
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerR + 10, 0, 2 * Math.PI);
-    ctx.fillStyle = glowGrad;
-    ctx.fill();
-
-    // === Outer ring ===
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerR, 0, 2 * Math.PI);
-    ctx.fillStyle = wt.wheel_ring;
-    ctx.fill();
-    ctx.strokeStyle = wt.wheel_ring_border;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // === Multiplier ring ===
-    if (multipliers.length > 0) {
-      const multSlice = (2 * Math.PI) / multipliers.length;
-      multipliers.forEach((m, i) => {
-        const startA = i * multSlice + angle;
-        const endA = startA + multSlice;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, outerR - 2, startA, endA);
-        ctx.closePath();
-        const mGrad = ctx.createRadialGradient(cx, cy, wheelR, cx, cy, outerR);
-        mGrad.addColorStop(0, rgbaOf(DARKER[wt.wheel_slice_a.toLowerCase()] || wt.wheel_slice_a, 0.6));
-        mGrad.addColorStop(1, rgbaOf(wt.wheel_center, 0.9));
-        ctx.fillStyle = mGrad;
-        ctx.fill();
-        ctx.strokeStyle = rgbaOf(wt.wheel_glow, 0.3);
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(startA + multSlice / 2);
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = wt.wheel_text;
-        ctx.font = `bold ${size * 0.026}px sans-serif`;
-        ctx.shadowColor = rgbaOf(wt.wheel_glow, 0.8);
-        ctx.shadowBlur = 6;
-        ctx.fillText(m.label, outerR - 20, 0);
-        ctx.shadowBlur = 0;
-        ctx.restore();
-      });
-    }
-
-    // === LED dots ===
-    const numDots = 16;
-    for (let i = 0; i < numDots; i++) {
-      const dotAngle = (i / numDots) * 2 * Math.PI + angle * 0.3;
-      const dotX = cx + Math.cos(dotAngle) * (outerR - 4);
-      const dotY = cy + Math.sin(dotAngle) * (outerR - 4);
-      const dotColor = i % 2 === 0 ? wt.wheel_dot_a : wt.wheel_dot_b;
-      const dotGlow = ctx.createRadialGradient(dotX, dotY, 0, dotX, dotY, 8);
-      dotGlow.addColorStop(0, rgbaOf(dotColor, 0.8));
-      dotGlow.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.beginPath();
-      ctx.arc(dotX, dotY, 8, 0, 2 * Math.PI);
-      ctx.fillStyle = dotGlow;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(dotX, dotY, 3, 0, 2 * Math.PI);
-      ctx.fillStyle = dotColor;
-      ctx.fill();
-    }
-
-    // === Inner glow ring ===
-    ctx.beginPath();
-    ctx.arc(cx, cy, wheelR + 5, 0, 2 * Math.PI);
-    ctx.strokeStyle = wt.wheel_inner_ring;
-    ctx.lineWidth = 4;
-    ctx.shadowColor = rgbaOf(wt.wheel_inner_ring, 0.6);
-    ctx.shadowBlur = 12;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    // กรอบทอง ไฟ ป้าย มงกุฎ และเข็ม มาจากรูป wheel-frame.webp ที่วางทับ (วาดเฉพาะช่องรางวัล)
 
     // === Prize slices ===
     prizes.forEach((p, i) => {
@@ -358,14 +468,12 @@ export default function SpinWheelPage() {
       ctx.moveTo(cx, cy);
       ctx.arc(cx, cy, wheelR, startA, endA);
       ctx.closePath();
-      const sliceGrad = ctx.createRadialGradient(cx, cy, size * 0.06, cx, cy, wheelR);
+      const sliceGrad = ctx.createRadialGradient(cx, cy, size * 0.1, cx, cy, wheelR);
       sliceGrad.addColorStop(0, darker(base));
+      sliceGrad.addColorStop(0.45, base);
       sliceGrad.addColorStop(1, base);
       ctx.fillStyle = sliceGrad;
       ctx.fill();
-      ctx.strokeStyle = rgbaOf(wt.wheel_glow, 0.4);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
 
       ctx.save();
       ctx.translate(cx, cy);
@@ -375,53 +483,100 @@ export default function SpinWheelPage() {
         label: p.label,
         textColor: prizeMode ? readableText(base) : wt.wheel_text,
         img: loadedImages[p.id] || null,
-        pxRatio,
         t: { img_scale: p.img_scale ?? 100, img_x: p.img_x ?? 0, img_y: p.img_y ?? 0, img_rotate: p.img_rotate ?? 0 },
+        mid: startA + sliceAngle / 2,
+        font: labelFont,
       });
       ctx.restore();
     });
 
-    // === Center circle ===
-    const centerR = size * 0.12;
-    const centerGrad = ctx.createRadialGradient(cx, cy - centerR * 0.3, 0, cx, cy, centerR);
-    centerGrad.addColorStop(0, wt.wheel_ring_border);
-    centerGrad.addColorStop(0.7, wt.wheel_center);
-    centerGrad.addColorStop(1, darker(wt.wheel_center));
-    ctx.beginPath();
-    ctx.arc(cx, cy, centerR, 0, 2 * Math.PI);
-    ctx.fillStyle = centerGrad;
-    ctx.fill();
-    ctx.strokeStyle = wt.wheel_center_border;
-    ctx.lineWidth = 3;
-    ctx.shadowColor = rgbaOf(wt.wheel_center_border, 0.6);
-    ctx.shadowBlur = 10;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    // dividers
+    prizes.forEach((_, i) => {
+      const a = i * sliceAngle + angle;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * wheelR, cy + Math.sin(a) * wheelR);
+      ctx.strokeStyle = "rgba(255,235,250,0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
 
-    // Center text
-    ctx.fillStyle = "#f5f3ff";
-    ctx.font = `bold ${size * 0.042}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.shadowColor = rgbaOf(wt.wheel_glow, 0.8);
-    ctx.shadowBlur = 8;
-    ctx.fillText(wt.wheel_center_text || "SPIN", cx, cy);
-    ctx.shadowBlur = 0;
-
-  }, [prizes, multipliers, loadedImages, wt]);
+    // ปุ่ม SPIN ตรงกลางเป็นรูป spin-button-style-1.webp วางทับ (ไม่หมุนตามวงล้อ) — canvas วาดแค่ช่องรางวัล
+  }, [prizes, loadedImages, wt]);
 
   useEffect(() => { drawWheel(currentAngle); }, [currentAngle, drawWheel]);
+  // ขนาดจอเปลี่ยน / ซูม / หมุนจอ → วาดใหม่ที่ความละเอียดใหม่
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => drawWheel(angleRef.current * Math.PI / 180));
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [drawWheel]);
+  // ฟอนต์เว็บ (Kanit) โหลดเสร็จหลังวาดรอบแรก → วาดใหม่ ไม่งั้นชื่อรางวัลค้างเป็นฟอนต์สำรองของเครื่อง
+  useEffect(() => {
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    if (!fonts) return;
+    let alive = true;
+    // ภาพข้อความที่แคชไว้อาจวาดด้วยฟอนต์สำรองก่อน Kanit มา → ล้างแล้ววาดใหม่
+    const redraw = () => { if (!alive) return; inkCache.clear(); drawWheel(angleRef.current * Math.PI / 180); };
+    fonts.ready.then(redraw).catch(() => {});
+    // canvas ไม่สั่งโหลดฟอนต์เว็บเองในบางเบราว์เซอร์ (Safari) → สั่งโหลด Kanit 600/700 ที่ใช้วาดชื่อ แล้ววาดใหม่
+    const f = wheelFont();
+    Promise.all([fonts.load(`700 16px ${f}`, "กขค ABC 123"), fonts.load(`600 16px ${f}`, "กขค ABC 123")]).then(redraw).catch(() => {});
+    fonts.addEventListener?.("loadingdone", redraw);
+    return () => { alive = false; fonts.removeEventListener?.("loadingdone", redraw); };
+  }, [drawWheel]);
+  useEffect(() => () => { if (spinAnimRef.current) cancelAnimationFrame(spinAnimRef.current); }, []);
+
+  // === ผลการหมุน (ข้อความ/ยอดสุดท้ายมาจากเซิร์ฟเวอร์ — ตรงกับที่เข้ากระเป๋าจริง) ===
+  type SpinResult = {
+    prize: { id: number; label: string; type: string; image_url: string | null };
+    multiplier: number; final_value: number; message: string;
+    ticket_balance: number; point_balance: number; free_remaining?: number;
+  };
+  const showResult = (data: SpinResult) => {
+    setTicketBalance(num(data.ticket_balance));
+    setPointBalance(num(data.point_balance));
+    if (data.free_remaining !== undefined) setFreeRemaining(num(data.free_remaining));
+    const isNothing = data.prize.type === "nothing";
+    const mult = num(data.multiplier);
+    const img = safeImageSrc(data.prize.image_url);
+    Swal.fire({
+      ...POPUP,
+      icon: isNothing ? "info" : "success",
+      title: isNothing ? "เสียใจด้วย" : "ยินดีด้วย! 🎉",
+      html: `
+        <div style="text-align:center">
+          ${img ? `<img src="${img}" alt="" style="width:80px;height:80px;object-fit:contain;margin:0 auto 12px;display:block;border-radius:10px" />` : ""}
+          <p style="font-size:1.05rem;font-weight:bold;margin:0 0 8px;color:#4c1d95">${escapeHtml(data.prize.label)}</p>
+          ${mult > 1 ? `<p style="font-size:0.85rem;color:#b45309;font-weight:700;margin:0 0 6px">ตัวคูณ ×${escapeHtml(fmtNum(mult))}</p>` : ""}
+          <p style="font-size:0.88rem;color:#6b7280;font-weight:600;margin:0">${escapeHtml(data.message)}</p>
+        </div>
+      `,
+      confirmButtonText: "เยี่ยม!",
+    });
+    fetchData();
+    fetchWinners();
+  };
 
   // === Spin logic ===
   const doSpin = async (spinType: "free" | "ticket" | "points") => {
-    if (spinning || !enabled) return;
+    if (spinLock.current || spinning || !enabled) return;
+    spinLock.current = true;
     setSpinning(true);
+    const finish = () => { spinLock.current = false; setSpinning(false); };
 
     try {
       const res = await api.post("/spin-wheel/spin", { spin_type: spinType });
-      const data = res.data.data;
+      const data: SpinResult = res.data.data;
       const prizeIndex = prizes.findIndex((p) => p.id === data.prize.id);
-      if (prizeIndex === -1) { setSpinning(false); return; }
+      if (prizeIndex === -1) {
+        // หลังบ้านเพิ่ง/แก้รางวัลระหว่างที่เปิดหน้านี้อยู่ — สิทธิ์ถูกใช้และได้รางวัลแล้ว: แสดงผลจริงทันที แล้วโหลดวงล้อใหม่
+        finish();
+        showResult(data);
+        return;
+      }
 
       // Calculate target angle
       const sliceAngle = 360 / prizes.length;
@@ -430,7 +585,7 @@ export default function SpinWheelPage() {
       const targetSlice = -90 - prizeCenter - angleRef.current;
       const normalizedTarget = ((targetSlice % 360) + 360) % 360;
       const totalSpin = 360 * 8 + normalizedTarget; // 8 full rotations + target
-      
+
       const startAngle = angleRef.current;
       const duration = 6000;
       const startTime = performance.now();
@@ -449,410 +604,265 @@ export default function SpinWheelPage() {
         if (progress < 1) {
           spinAnimRef.current = requestAnimationFrame(animate);
         } else {
-          // Done spinning
-          setSpinning(false);
-          setTicketBalance(data.ticket_balance ?? ticketBalance);
-          setPointBalance(data.point_balance ?? pointBalance);
-
-          // Show result
-          const isNothing = data.prize.type === "nothing";
-          Swal.fire({
-            icon: isNothing ? "info" : "success",
-            title: isNothing ? "เสียใจด้วย" : "ยินดีด้วย! 🎉",
-            html: `
-              <div style="text-align:center">
-                ${safeImageSrc(data.prize.image_url) ? `<img src="${safeImageSrc(data.prize.image_url)}" style="width:80px;height:80px;object-fit:contain;margin:0 auto 12px;display:block;border-radius:10px" />` : ""}
-                <p style="font-size:1.2rem;font-weight:bold;margin:0 0 8px;color:#111">${escapeHtml(data.prize.label)}</p>
-                ${data.multiplier > 1 ? `<p style="font-size:0.9rem;color:#d97706;margin:0 0 4px">ตัวคูณ ×${escapeHtml(data.multiplier)}</p>` : ""}
-                <p style="font-size:1rem;color:#4f46e5;font-weight:600;margin:0">${escapeHtml(data.message)}</p>
-              </div>
-            `,
-            background: "#0f0f1a",
-            color: "#e2e8f0",
-            confirmButtonColor: "#7c3aed",
-            confirmButtonText: "เยี่ยม!",
-          });
-
-          fetchData();
-          fetchWinners();
+          spinAnimRef.current = null;
+          finish();
+          showResult(data);
         }
       };
 
       spinAnimRef.current = requestAnimationFrame(animate);
 
-    } catch (err: any) {
-      setSpinning(false);
+    } catch (err: unknown) {
+      finish();
       Swal.fire({
+        ...POPUP,
         icon: "error", title: "ไม่สามารถหมุนได้",
-        text: err.response?.data?.message || "กรุณาลองใหม่",
-        background: "#0f0f1a", color: "#e2e8f0", confirmButtonColor: "#dc2626",
+        text: apiMessage(err) || "กรุณาลองใหม่",
+        confirmButtonColor: "#dc2626",
       });
+      fetchData(); // ยอดตั๋ว/เพชร/สิทธิ์ฟรีให้ตรงกับเซิร์ฟเวอร์
     }
   };
 
- return (
-   <div style={{ minHeight: "100dvh", background: "linear-gradient(180deg, #0a0a1a 0%, #1a1035 50%, #0a0a14 100%)", position: "relative", overflowX: "hidden" }}>
-      
-      {/* 📌 จุดที่แก้: เอา </div> ตรงนี้ออก เพื่อให้มันคลุมเนื้อหาด้านล่าง */}
-      <div style={{ maxWidth: "480px", margin: "0 auto", position: "relative", minHeight: "100dvh", paddingBottom: "80px" }}>
-
-      {/* Sparkle stars background */}
-      <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
-        {[...Array(20)].map((_, i) => (
-          <div key={i} style={{
-            position: "absolute",
-            left: `${Math.random() * 100}%`, top: `${Math.random() * 100}%`,
-            width: `${2 + Math.random() * 3}px`, height: `${2 + Math.random() * 3}px`,
-            background: "#facc15", borderRadius: "50%",
-            opacity: 0.3 + Math.random() * 0.5,
-            animation: `twinkle ${2 + Math.random() * 3}s ease-in-out infinite`,
-            animationDelay: `${Math.random() * 3}s`,
-          }} />
-        ))}
-      </div>
-
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", padding: "16px 20px", position: "relative", zIndex: 10 }}>
-        <button onClick={() => router.back()} style={{ background: "none", border: "none", color: "#fff", fontSize: "1.3rem", cursor: "pointer", padding: "4px 8px" }}>←</button>
-        <h1 style={{ flex: 1, textAlign: "center", color: "#facc15", fontSize: "1.1rem", fontWeight: 800, margin: 0, textShadow: "0 2px 8px rgba(250,204,21,0.3)" }}>วงล้อเสี่ยงโชค</h1>
-        <div style={{ width: "32px" }} />
-      </div>
-
-     {/* Ticket & Point Bars (แถบตั๋วและคะแนนซ้ายขวา สไตล์ 3D ทะลุกรอบ) */}
-      <div style={{ display: "flex", justifyContent: "center", gap: "24px", padding: "12px 20px 16px", position: "relative", zIndex: 10 }}>
-        
-        {/* แถบตั๋ว (ซ้าย) */}
-        <div style={{ 
-          position: "relative", flex: 1, maxWidth: "160px", height: "40px", 
-          background: "#3f3f46", // พื้นหลังสีเทาเข้มตามภาพ
-          borderRadius: "20px", display: "flex", justifyContent: "space-between", alignItems: "center", 
-          padding: "0 16px 0 36px", // ดันข้อความไปทางขวาเพื่อให้มีที่วางไอคอน
-          boxShadow: "inset 0 2px 4px rgba(0,0,0,0.5), 0 2px 4px rgba(0,0,0,0.3)" // เงาด้านในให้ดูลึก
-        }}>
-          {/* ไอคอนตั๋ว (ลอยทับขอบซ้าย) */}
-          <div style={{ position: "absolute", left: "-20px", top: "50%", transform: "translateY(-50%)", zIndex: 2, filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.6))" }}>
-            {/* 💡 หากมีไฟล์รูปภาพ 3D สามารถเปลี่ยน Emoji นี้เป็น <img src="url_รูปตั๋ว" style={{ width: "48px" }} /> ได้เลยครับ */}
-            <span style={{ fontSize: "2.5rem" }}>🎫</span>
+  // === POP UP: รางวัลทั้งหมดในวงล้อ (ตามที่เปิดอยู่ในหลังบ้าน — ไม่เปิดเผยโอกาส) ===
+  const showAllPrizes = async () => {
+    const list = (await fetchData()) ?? prizes;
+    const rows = list.map((p) => {
+      const img = safeImageSrc(p.image_url);
+      const thumb = img
+        ? `<img src="${img}" alt="" style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:#f5f3ff" />`
+        : `<span style="width:44px;height:44px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:${/^#[0-9a-f]{3,8}$/i.test(p.color) ? p.color : "#5b21b6"};font-size:20px">${escapeHtml(p.icon || "🎁")}</span>`;
+      return `
+        <li style="display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid #ece7f5">
+          ${thumb}
+          <div style="text-align:left;min-width:0">
+            <div style="font-weight:700;color:#4c1d95;font-size:0.88rem;overflow-wrap:anywhere">${escapeHtml(p.label)}</div>
+            <div style="font-size:0.76rem;color:#6b7280">${escapeHtml(prizeDetail(p))}</div>
           </div>
-          <span style={{ color: "#a1a1aa", fontSize: "0.9rem" }}>ตั๋ว</span>
-          <span style={{ color: "#ffffff", fontSize: "1rem", fontWeight: 700 }}>{ticketBalance}</span>
+        </li>`;
+    }).join("");
+    const mults = multipliers.map((m) => num(m.value)).filter((v) => v > 1);
+    const multNote = mults.length && list.some((p) => MULTIPLIED_TYPES.includes(p.type))
+      ? `<p style="margin:12px 0 0;font-size:0.76rem;color:#b45309">ลุ้นตัวคูณ ${mults.map((v) => `×${escapeHtml(fmtNum(v))}`).join(" ")} สำหรับรางวัลเครดิต โบนัส ตั๋ว และเพชร</p>`
+      : "";
+    Swal.fire({
+      ...POPUP,
+      title: "รางวัลทั้งหมดในวงล้อ",
+      html: list.length
+        ? `<ul style="list-style:none;margin:0;padding:0;max-height:55vh;overflow-y:auto">${rows}</ul>${multNote}`
+        : `<p style="color:#6b7280">ยังไม่มีรางวัลในวงล้อ</p>`,
+      confirmButtonText: "ปิด",
+    });
+  };
+
+  // === POP UP: ภารกิจรับตั๋ว (หลังบ้านเพิ่ม/แก้ภารกิจได้) ===
+  const showMissions = async () => {
+    let missions: Mission[];
+    try {
+      missions = (await api.get("/spin-wheel/missions")).data.data || [];
+    } catch (err) {
+      Swal.fire({ ...POPUP, icon: "error", title: "โหลดภารกิจไม่สำเร็จ", text: apiMessage(err) || "กรุณาลองใหม่" });
+      return;
+    }
+    const rows = missions.map((m) => {
+      const unit = MISSION_UNIT[m.type] || "";
+      const pct = m.target > 0 ? Math.min(100, (num(m.progress) / num(m.target)) * 100) : 100;
+      const progress = m.type === "checkin" ? "" : `
+        <div style="height:6px;border-radius:3px;background:#ede9fe;margin:6px 0 2px;overflow:hidden">
+          <div style="height:100%;width:${pct.toFixed(1)}%;background:linear-gradient(90deg,#f5c04a,#f59e0b)"></div>
         </div>
-
-        {/* แถบคะแนน (ขวา) */}
-        <div style={{ 
-          position: "relative", flex: 1, maxWidth: "160px", height: "40px", 
-          background: "#3f3f46", // พื้นหลังสีเทาเข้มตามภาพ
-          borderRadius: "20px", display: "flex", justifyContent: "space-between", alignItems: "center", 
-          padding: "0 16px 0 36px", // ดันข้อความไปทางขวาเพื่อให้มีที่วางไอคอน
-          boxShadow: "inset 0 2px 4px rgba(0,0,0,0.5), 0 2px 4px rgba(0,0,0,0.3)" 
-        }}>
-          {/* ไอคอนคะแนน (ลอยทับขอบซ้าย) */}
-          <div style={{ position: "absolute", left: "-20px", top: "50%", transform: "translateY(-50%)", zIndex: 2, filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.6))" }}>
-            {/* 💡 หากมีไฟล์รูปภาพ 3D สามารถเปลี่ยน Emoji นี้เป็น <img src="url_รูปเพชร" style={{ width: "48px" }} /> ได้เลยครับ */}
-            <span style={{ fontSize: "2.5rem" }}>💎</span>
-          </div>
-          <span style={{ color: "#a1a1aa", fontSize: "0.9rem" }}>คะแนน</span>
-          <span style={{ color: "#ffffff", fontSize: "1rem", fontWeight: 700 }}>{pointBalance}</span>
-        </div>
-
-      </div>
-
-   {/* 🌟 โซนรายชื่อผู้ชนะ และ ปุ่มซ้าย-ขวา (จัดระเบียบใหม่ ให้อยู่ด้านล่างไม่ทับกัน) */}
-      <div style={{ position: "relative", margin: "8px 20px 24px", zIndex: 10 }}>
-        
-        {/* 1. กรอบรายชื่อผู้ชนะ (วางไว้ด้านบนสุด) */}
-        <div style={{ 
-          height: "150px", 
-          position: "relative", 
-          overflow: "hidden",
-          WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)",
-          maskImage: "linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)"
-        }}>
-          <div style={{ position: "relative", height: "100%", overflow: "hidden" }}>
-            <div style={{ transform: `translateY(-${winnerScrollY}px)`, transition: "transform 0.05s linear" }}>
-              {[...winners, ...winners].map((w, i) => (
-                <div key={`${w.id}-${i}`} style={{ 
-                  display: "flex", alignItems: "center", gap: "12px", 
-                  padding: "6px 4px", height: "50px", boxSizing: "border-box",
-                  borderBottom: "1px solid rgba(250, 204, 21, 0.2)" 
-                }}>
-                  <div style={{ width: "32px", height: "32px", borderRadius: "50%", background: "linear-gradient(135deg, #7c3aed, #2563eb)", border: "1px solid rgba(250,204,21,0.5)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.75rem", color: "#fff", fontWeight: 700, flexShrink: 0 }}>
-                    {w.username.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "center" }}>
-                    <span style={{ color: "#facc15", fontSize: "0.85rem", fontWeight: 700, lineHeight: 1.2 }}>{w.username}</span>
-                    <span style={{ color: "#fde047", fontSize: "0.7rem", opacity: 0.8 }}>{w.phone_tail ? `********${w.phone_tail}` : ""}</span>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", justifyContent: "flex-end" }}>
-                    {w.image_url && (
-                      <img src={w.image_url} alt="prize" style={{ width: "24px", height: "24px", objectFit: "contain", filter: "drop-shadow(0 2px 2px rgba(0,0,0,0.5))" }} />
-                    )}
-                    <span style={{ color: "#ffffff", fontSize: "0.8rem", fontWeight: 700, textShadow: "0 1px 2px rgba(0,0,0,0.8)" }}>{w.prize_label}</span>
-                  </div>
-                </div>
-              ))}
+        <div style="font-size:0.7rem;color:#6b7280">${escapeHtml(fmtNum(m.progress))} / ${escapeHtml(fmtNum(m.target))} ${unit}</div>`;
+      const btn = m.claimed
+        ? `<span style="font-size:0.74rem;color:#16a34a;font-weight:700;white-space:nowrap">รับแล้ว ✓</span>`
+        : m.claimable
+          ? `<button type="button" data-claim="${m.id}" style="border:0;border-radius:8px;padding:8px 12px;font-weight:700;font-size:0.76rem;cursor:pointer;background:linear-gradient(180deg,#fcd34d,#f59e0b);color:#3b1d00;white-space:nowrap">รับ ${m.reward_tickets} ตั๋ว</button>`
+          : `<span style="font-size:0.72rem;color:#6b7280;white-space:nowrap">${m.reward_tickets} ตั๋ว</span>`;
+      return `
+        <li style="display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid #ece7f5">
+          <div style="flex:1;text-align:left;min-width:0">
+            <div style="font-weight:700;color:#4c1d95;font-size:0.85rem;overflow-wrap:anywhere">${escapeHtml(m.title)}
+              <span style="font-size:0.66rem;font-weight:600;color:#6b7280;margin-left:4px">${m.period === "once" ? "ครั้งเดียว" : "รายวัน"}</span>
             </div>
+            ${m.description ? `<div style="font-size:0.74rem;color:#6b7280;overflow-wrap:anywhere">${escapeHtml(m.description)}</div>` : ""}
+            ${progress}
           </div>
-        </div>
+          ${btn}
+        </li>`;
+    }).join("");
 
-     {/* 2. โซนปุ่มกด (ดันไอคอนขึ้นไปสูงๆ ให้โผล่พ้นปุ่มแดงขึ้นมา) */}
-        <div style={{ 
-          display: "flex", 
-          justifyContent: "space-between", 
-          marginTop: "35px", // เพิ่มพื้นที่ด้านบนให้ไอคอนมีที่ลอย
-          position: "relative", 
-          zIndex: 20 
-        }}>
-          
-          {/* ปุ่มทำภารกิจ (ซ้าย) */}
-          <div style={{ position: "relative", width: "130px", height: "45px" }}>
-            {/* 1. ไอคอนอยู่ด้านหลัง ดันขึ้นไปสูงๆ (top: -58px) */}
-            <div style={{ position: "absolute", top: "-58px", left: "-5px", zIndex: 1, filter: "drop-shadow(0 4px 6px rgba(0,0,0,0.6))", pointerEvents: "none", transform: "rotate(-10deg)" }}>
-              <img src="/mission-icon.webp" alt="mission" style={{ width: "100px", height: "100px", objectFit: "contain" }} />
-            </div>
-            {/* 2. ปุ่มสีแดงอยู่ด้านหน้า */}
-            <button style={{ 
-              background: "linear-gradient(180deg, #f87171 0%, #dc2626 40%, #7f1d1d 100%)", 
-              color: "#ffffff", border: "none", padding: "10px 20px", borderRadius: "50px", 
-              fontSize: "0.95rem", fontWeight: 900, cursor: "pointer",
-              boxShadow: "0 8px 12px rgba(0,0,0,0.6), inset 0 3px 2px rgba(255,255,255,0.4), inset 0 -2px 4px rgba(0,0,0,0.5)",
-              textShadow: "0 2px 2px rgba(0,0,0,0.5)", width: "130px", position: "absolute", top: 0, left: 0, zIndex: 10
-            }}>
-              ทำภารกิจ
-            </button>
-          </div>
+    Swal.fire({
+      ...POPUP,
+      title: "ภารกิจรับตั๋ว",
+      html: missions.length
+        ? `<ul style="list-style:none;margin:0;padding:0;max-height:55vh;overflow-y:auto">${rows}</ul>`
+        : `<p style="color:#6b7280">ยังไม่มีภารกิจในตอนนี้</p>`,
+      confirmButtonText: "ปิด",
+      didOpen: (popup) => {
+        popup.querySelectorAll<HTMLButtonElement>("button[data-claim]").forEach((b) => {
+          b.addEventListener("click", async () => {
+            if (b.disabled) return;
+            b.disabled = true;
+            b.textContent = "กำลังรับ...";
+            try {
+              const res = await api.post(`/spin-wheel/missions/${Number(b.dataset.claim)}/claim`);
+              setTicketBalance(num(res.data.data?.ticket_balance));
+              await Swal.fire({ ...POPUP, icon: "success", title: res.data.message || "รับตั๋วแล้ว", timer: 1400, showConfirmButton: false });
+            } catch (err) {
+              await Swal.fire({ ...POPUP, icon: "error", title: "รับไม่สำเร็จ", text: apiMessage(err) || "กรุณาลองใหม่" });
+            }
+            fetchData();
+            showMissions(); // เปิดใหม่ให้สถานะเป็นปัจจุบัน
+          });
+        });
+      },
+    });
+  };
 
-          {/* ปุ่มรางวัล (ขวา) */}
-          <div style={{ position: "relative", width: "130px", height: "45px" }}>
-            {/* 1. ไอคอนอยู่ด้านหลัง ดันขึ้นไปสูงๆ (top: -58px) */}
-            <div style={{ position: "absolute", top: "-58px", right: "-5px", zIndex: 1, filter: "drop-shadow(0 4px 6px rgba(0,0,0,0.6))", pointerEvents: "none", transform: "rotate(10deg)" }}>
-              <img src="/reward-icon.webp" alt="reward" style={{ width: "100px", height: "100px", objectFit: "contain" }} />
-            </div>
-            {/* 2. ปุ่มสีแดงอยู่ด้านหน้า */}
-            <button style={{ 
-              background: "linear-gradient(180deg, #f87171 0%, #dc2626 40%, #7f1d1d 100%)", 
-              color: "#ffffff", border: "none", padding: "10px 20px", borderRadius: "50px", 
-              fontSize: "0.95rem", fontWeight: 900, cursor: "pointer",
-              boxShadow: "0 8px 12px rgba(0,0,0,0.6), inset 0 3px 2px rgba(255,255,255,0.4), inset 0 -2px 4px rgba(0,0,0,0.5)",
-              textShadow: "0 2px 2px rgba(0,0,0,0.5)", width: "130px", position: "absolute", top: 0, right: 0, zIndex: 10
-            }}>
-              รางวัล
-            </button>
-          </div>
+  const canFree = enabled && freeRemaining > 0;
+  // ตัวเลขยอดยาว (หลายหลัก) → ย่อฟอนต์ให้อยู่ในกรอบ แทนการตัดเลขทิ้ง
+  const numSize = (n: number) => {
+    const len = n.toLocaleString("th-TH").length;
+    return len > 9 ? styles.numXs : len > 6 ? styles.numSm : undefined;
+  };
 
-        </div>
-      </div>
+  const ticker = winners.length > 3 && !showAllWinners;
+  const rows = ticker ? [...winners, ...winners] : winners;
+  const wheelLabel = prizes.length ? `วงล้อรางวัล: ${prizes.map((p) => p.label).join(", ")}` : "วงล้อรางวัล";
 
-     {/* LUCKY WHEEL Title (ป้ายทองโค้ง 3 มิติ) */}
-      <div style={{ display: "flex", justifyContent: "center", position: "relative", zIndex: 15, marginBottom: "-50px", marginTop: "10px" }}>
-        <svg width="340" height="110" viewBox="0 0 340 110" style={{ filter: "drop-shadow(0 8px 6px rgba(0,0,0,0.6))" }}>
-          <defs>
-            {/* ไล่สีทองแบบในรูปภาพ */}
-            <linearGradient id="banner-gold" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="30%" stopColor="#eab308" />
-              <stop offset="100%" stopColor="#854d0e" />
-            </linearGradient>
-            {/* เส้นโค้งซ่อนไว้สำหรับให้ข้อความวิ่งตาม (ปรับความโค้งให้รับกับวงล้อ) */}
-            <path id="text-arc" d="M 30,85 Q 170,10 310,85" />
-          </defs>
-
-          {/* ฐาน 3D (เงาความหนาด้านล่างของป้าย) */}
-          <path d="M 30,91 Q 170,16 310,91" fill="none" stroke="#451a03" strokeWidth="44" strokeLinecap="round" />
-          
-          {/* ตัวป้ายริบบิ้นสีทอง */}
-          <path d="M 30,85 Q 170,10 310,85" fill="none" stroke="url(#banner-gold)" strokeWidth="44" strokeLinecap="round" />
-
-          {/* ไฮไลท์แสงสะท้อนขอบบนของป้าย */}
-          <path d="M 30,64 Q 170,-11 310,64" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2" />
-
-          {/* ข้อความโค้งตามเส้น */}
-          <text fontSize="26" fontWeight="900" fill="#451a03" letterSpacing="5" fontFamily="sans-serif">
-            <textPath href="#text-arc" startOffset="50%" textAnchor="middle" dominantBaseline="middle">
-              LUCKY WHEEL
-            </textPath>
-          </text>
-        </svg>
-      </div>
-
-      {/* Wheel Canvas (ดีไซน์ใหม่) */}
-      <div style={{ display: "flex", justifyContent: "center", padding: "16px 10px", position: "relative", zIndex: 10 }}>
-        
-        {/* เข็มชี้ (ใช้ SVG เพื่อความคมชัด และใส่ Drop Shadow ให้เรืองแสง) */}
-        <svg
-          width="42" height="52" viewBox="0 0 40 50"
-          style={{
-            position: "absolute",
-            top: "-2px",
-            zIndex: 20,
-            filter: "drop-shadow(0 6px 6px rgba(0,0,0,0.6)) drop-shadow(0 0 12px rgba(244,63,94,0.8))"
-          }}
-        >
-          <defs>
-            <linearGradient id="pointer-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fb7185" />
-              <stop offset="100%" stopColor="#e11d48" />
-            </linearGradient>
-          </defs>
-          <path 
-            d="M5.5 4 C4 4 3 5.5 3.5 7 L18.5 46 C19 47.5 21 47.5 21.5 46 L36.5 7 C37 5.5 36 4 34.5 4 Z" 
-            fill="url(#pointer-grad)" 
-            stroke="#ffffff" 
-            strokeWidth="2.5" 
-            strokeLinejoin="round" 
-          />
-        </svg>
-
-        {/* กรอบเรืองแสงรอบวงล้อ */}
-        <div style={{
-          position: "relative",
-          display: "inline-block",
-          padding: "10px",
-          background: "rgba(255, 255, 255, 0.02)",
-          borderRadius: "50%",
-          boxShadow: "0 0 40px rgba(139, 92, 246, 0.3), inset 0 0 20px rgba(255, 255, 255, 0.05)",
-        }}>
-          <canvas
-            ref={canvasRef}
-            width={380}
-            height={380}
-            style={{ 
-              width: "min(90vw, 380px)", 
-              height: "min(90vw, 380px)", 
-              cursor: spinning ? "not-allowed" : "pointer",
-              borderRadius: "50%",
-              boxShadow: "0 10px 25px rgba(0,0,0,0.6)"
-            }}
-            onClick={() => {}}
-          />
-        </div>
-      </div>
-
-      {/* Spin Buttons (สไตล์ 3D แบบคู่ตามภาพ) */}
-      <div className="spin-btn-container">
-        {/* ปุ่มหมุนด้วยตั๋ว (สีฟ้า) */}
-        <button
-          className="spin-btn spin-btn-blue"
-          onClick={() => doSpin("ticket")}
-          disabled={spinning || ticketBalance < ticketCost}
-        >
-          <span className="btn-text-main">หมุน 1 ครั้ง</span>
-          <span className="btn-text-sub">
-            <span style={{ fontSize: "1.1rem", filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.5))" }}>🎫</span> {ticketCost}
-          </span>
+  return (
+    <div className={styles.page}>
+      <div className={styles.inner}>
+        <button type="button" className={styles.back} onClick={() => router.back()}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+          กลับ
         </button>
 
-        {/* ปุ่มหมุนด้วยพอยท์ (สีเหลือง) */}
-        <button
-          className="spin-btn spin-btn-yellow"
-          onClick={() => doSpin("points")}
-          disabled={spinning || pointBalance < pointCost}
-        >
-          <span className="btn-text-main">หมุน 1 ครั้ง</span>
-          <span className="btn-text-sub">
-            <span style={{ fontSize: "1.1rem", filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.3))" }}>💎</span> {pointCost}
-          </span>
-        </button>
-      </div>
+        <header className={styles.head}>
+          <div className={styles.titleRow}>
+            <span className={`${styles.laurel} ${styles.laurelL}`} aria-hidden="true" />
+            <h1 className={styles.title}>วงล้อเสี่ยงโชค</h1>
+            <span className={`${styles.laurel} ${styles.laurelR}`} aria-hidden="true" />
+          </div>
+          <svg className={styles.tag} viewBox="0 0 200 28" aria-hidden="true">
+            <path d="M14 3h172l-8 11 8 11H14l8-11z" fill="#5a1aa6" stroke="#f5c04a" strokeWidth="1.2" />
+            <text x="100" y="19" textAnchor="middle" fontSize="13" fontWeight="700" letterSpacing="2" fill="#f9d36a" fontFamily="var(--ds-font-display, sans-serif)">LUCKY WHEEL</text>
+          </svg>
+          <p className={styles.sub}><i />หมุนวงล้อ ลุ้นรับรางวัลสุดพิเศษทันที!<i /></p>
+        </header>
 
-       <style dangerouslySetInnerHTML={{ __html: `
-        @keyframes twinkle {
-          0%, 100% { opacity: 0.2; transform: scale(1); }
-          50% { opacity: 0.8; transform: scale(1.5); }
-        }
+        <div className={styles.pills}>
+          <div className={styles.pill}>
+            <span className={styles.pillIcon} aria-hidden="true">
+              <Image src="/images/lucky-wheel/ticket.webp" alt="" width={1254} height={1254} sizes="52px" unoptimized />
+            </span>
+            <span className={styles.pillBody}>
+              <span className={styles.pillLabel}>ตั๋ว</span>
+              <i className={styles.pillSep} aria-hidden="true" />
+              <b className={numSize(ticketBalance)}>{ticketBalance.toLocaleString("th-TH")}</b>
+            </span>
+          </div>
+          <div className={styles.pill}>
+            {/* ยังไม่มีไฟล์ภาพเพชร (.webp) — ใช้ไอคอนเดิมไปก่อน */}
+            <span className={styles.pillIcon} aria-hidden="true"><GemIcon size={24} /></span>
+            <span className={styles.pillBody}>
+              <span className={styles.pillLabel}>เพชร</span>
+              <i className={styles.pillSep} aria-hidden="true" />
+              <b className={numSize(pointBalance)}>{pointBalance.toLocaleString("th-TH")}</b>
+            </span>
+          </div>
+        </div>
 
-        /* --- สไตล์ปุ่ม 3D คู่ (เหมือนในภาพเป๊ะ) --- */
-        .spin-btn-container {
-          display: flex;
-          justify-content: center;
-          gap: 16px;
-          padding: 12px 20px 36px;
-          position: relative;
-          z-index: 10;
-        }
+        <section className={styles.winners} aria-labelledby="winners-title">
+          <div className={styles.wHead}>
+            <TrophyIcon />
+            <h2 id="winners-title">ผู้โชคดีล่าสุด</h2>
+            {winners.length > 3 && (
+              <button type="button" className={styles.more} onClick={() => { setShowAllWinners((v) => !v); setWinnerScrollY(0); }} aria-expanded={showAllWinners}>
+                {showAllWinners ? "ย่อ" : "ดูทั้งหมด"} ›
+              </button>
+            )}
+          </div>
+          {winners.length === 0 ? (
+            <p className={styles.wEmpty}>ยังไม่มีผู้ได้รับรางวัล</p>
+          ) : (
+            <div className={`${styles.wList} ${showAllWinners ? styles.open : ""}`}>
+              <div style={ticker ? { transform: `translateY(calc(var(--row) * -${winnerScrollY}))`, transition: winnerScrollY === 0 ? "none" : "transform 0.5s ease" } : undefined}>
+                {rows.map((w, i) => {
+                  const av = w.avatar_id && /^\d{1,3}$/.test(w.avatar_id) ? avatarSrc(w.avatar_id) : null;
+                  return (
+                    <div key={`${w.id}-${i}`} className={styles.wRow} aria-hidden={ticker && i >= winners.length ? true : undefined}>
+                      <span className={styles.av} aria-hidden="true">
+                        {av ? <Image src={av} alt="" width={128} height={128} sizes="24px" unoptimized /> : w.username.slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className={styles.wName}>{w.username}{w.phone_tail}</span>
+                      <span className={styles.wPrize}>ได้รับ {w.prize_label}</span>
+                      <span className={styles.wTime}>{w.created_at ? (w.created_at.startsWith("เมื่อ") ? w.created_at : `เมื่อ ${w.created_at}`) : ""}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
 
-        .spin-btn {
-          position: relative;
-          flex: 1;
-          max-width: 160px;
-          height: 64px;
-          border-radius: 12px;
-          border: none;
-          cursor: pointer;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          font-family: inherit;
-          /* อนิเมชั่นเวลากด */
-          transition: transform 0.1s, box-shadow 0.1s, filter 0.2s;
-          outline: none;
-          -webkit-tap-highlight-color: transparent;
-        }
+        <div className={styles.actions}>
+          <button type="button" onClick={showMissions} aria-haspopup="dialog">
+            <GiftIcon />
+            <span>ทำภารกิจรับตั๋ว</span>
+            <Chevron />
+          </button>
+          <button type="button" onClick={showAllPrizes} aria-haspopup="dialog">
+            <CrownIcon />
+            <span>รางวัลทั้งหมด</span>
+            <Chevron />
+          </button>
+        </div>
 
-        /* สถานะเมื่อปุ่มถูกล็อค (ตั๋ว/พอยท์ ไม่พอ หรือกำลังหมุน) */
-        .spin-btn:disabled {
-          cursor: not-allowed;
-          filter: grayscale(80%) brightness(0.7);
-          transform: translateY(6px);
-          box-shadow: 0 0 0 transparent, 0 6px 0 #2a2a35 !important;
-        }
+        <div className={styles.stage}>
+          <div className={styles.wheelWrap}>
+            {/* back → front: pedestal, prize disc (canvas), frame artwork (ribbon, crown, pointer included) */}
+            <Image className={styles.pedestal} src={`${ART}/wheel-pedestal.webp`} alt="" width={1400} height={395} sizes="(min-width: 960px) 560px, 96vw" unoptimized aria-hidden="true" />
+            <canvas ref={canvasRef} className={styles.disc} width={WHEEL.SIZE} height={WHEEL.SIZE} role="img" aria-label={wheelLabel} style={{ cursor: spinning ? "not-allowed" : "default" }} />
+            <Image className={styles.hub} src={`${ART}/spin-button-style-1.webp`} alt="" width={480} height={480} sizes="(min-width: 960px) 140px, 26vw" unoptimized priority aria-hidden="true" />
+            <Image className={styles.frame} src={`${ART}/wheel-frame.webp`} alt="" width={1100} height={1100} sizes="(min-width: 960px) 550px, 96vw" unoptimized priority aria-hidden="true" />
+            <Image className={`${styles.gift} ${styles.giftL}`} src={`${ART}/gift-pink.webp`} alt="" width={560} height={578} sizes="200px" unoptimized aria-hidden="true" />
+            <Image className={`${styles.gift} ${styles.giftR}`} src={`${ART}/gift-purple.webp`} alt="" width={560} height={588} sizes="200px" unoptimized aria-hidden="true" />
+          </div>
+        </div>
 
-        /* สถานะตอนเอานิ้วกด (ปุ่มยุบตัว) */
-        .spin-btn:active:not(:disabled) {
-          transform: translateY(6px);
-          box-shadow: 0 0 0 transparent, 0 6px 0 #2a2a35 !important;
-        }
+        {!enabled && <p className={styles.closed} role="status">วงล้อปิดให้บริการชั่วคราว</p>}
 
-        /* --- ปุ่มสีฟ้า (ตั๋ว) --- */
-        .spin-btn-blue {
-          background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
-          color: #ffffff;
-          /* เงา 2 ชั้น: ชั้นขอบสีน้ำเงินเข้ม + ชั้นฐานสีเทาเข้ม */
-          box-shadow: 0 6px 0 #0369a1, 0 12px 0 #2a2a35;
-          text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-        }
-        /* ไฮไลท์แสงสะท้อนขอบบน */
-        .spin-btn-blue::after {
-          content: "";
-          position: absolute;
-          inset: 0;
-          border-radius: 12px;
-          box-shadow: inset 0 2px 0 rgba(255,255,255,0.3);
-          pointer-events: none;
-        }
-
-        /* --- ปุ่มสีเหลือง (พอยท์) --- */
-        .spin-btn-yellow {
-          background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
-          color: #713f12; /* ข้อความสีน้ำตาลตามภาพ */
-          /* เงา 2 ชั้น: ชั้นขอบสีทองเข้ม + ชั้นฐานสีเทาเข้ม */
-          box-shadow: 0 6px 0 #a16207, 0 12px 0 #2a2a35;
-        }
-        /* ไฮไลท์แสงสะท้อนขอบบน */
-        .spin-btn-yellow::after {
-          content: "";
-          position: absolute;
-          inset: 0;
-          border-radius: 12px;
-          box-shadow: inset 0 2px 0 rgba(255,255,255,0.5);
-          pointer-events: none;
-        }
-
-        /* --- จัดระเบียบข้อความในปุ่ม --- */
-        .btn-text-main {
-          font-size: 1.1rem;
-          font-weight: 900;
-          line-height: 1.2;
-        }
-        .btn-text-sub {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          font-size: 0.95rem;
-          font-weight: 800;
-        }
-      `}} />
+        <div className={styles.spins}>
+          {/* ปุ่มทอง: มีสิทธิ์หมุนฟรีวันนี้ (ตั้งในหลังบ้าน) ใช้ฟรีก่อน ไม่งั้นใช้ตั๋ว */}
+          <button
+            type="button"
+            className={`${styles.spinBtn} ${styles.spinGold}`}
+            onClick={() => doSpin(canFree ? "free" : "ticket")}
+            disabled={spinning || !enabled || (!canFree && ticketBalance < ticketCost)}
+          >
+            <span className={styles.spinIcon} aria-hidden="true">
+              <Image src="/images/lucky-wheel/ticket.webp" alt="" width={1254} height={1254} sizes="72px" unoptimized />
+            </span>
+            <span className={styles.spinText}>
+              <b>{canFree ? "หมุนฟรี" : "หมุน 1 ครั้ง"}</b>
+              {canFree
+                ? <small>เหลือ {freeRemaining.toLocaleString("th-TH")} ครั้งวันนี้</small>
+                : <small>ใช้ตั๋ว {ticketCost.toLocaleString("th-TH")} ใบ</small>}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.spinBtn} ${styles.spinPurple}`}
+            onClick={() => doSpin("points")}
+            disabled={spinning || !enabled || pointBalance < pointCost}
+          >
+            <span className={styles.spinIcon} aria-hidden="true"><GemIcon size={20} /></span>
+            <span className={styles.spinText}>
+              <b>หมุน 1 ครั้ง</b>
+              <small>ใช้เพชร {pointCost.toLocaleString("th-TH")}</small>
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

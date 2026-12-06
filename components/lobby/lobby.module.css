@@ -174,23 +174,51 @@
    (it used to be a desktop flex row + inline-flex tabs → the bar shrank to its content and left empty space) */
 .toolbar { display: block; }
 
-/* Airy mobile tab strip: edge arrows overlay the scroll area instead of reserving columns. */
+/* Lobby category tabs — "style A" (design-reference/lobby-tabs-style-a.webp).
+   Mobile: separate capsule chips that scroll sideways. Desktop (≥1024px): one capsule bar, all 6 in a row.
+   Active = purple gradient + gold arc on the right, drawn with ::before (fill + inner arc) and ::after
+   (outer ring, gold only on the right); both fade in, so switching tabs eases instead of snapping. */
 .tabsFrame{position:relative;display:block;width:calc(100% + 12px);min-width:0;margin-inline:-6px;padding:0;border:0;background:transparent}
-.tabs{display:flex;gap:5px;min-width:0;width:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;padding:3px 18px;scroll-padding-inline:18px;touch-action:pan-x pinch-zoom;-webkit-overflow-scrolling:touch;user-select:none}
+.tabs{display:flex;gap:7px;min-width:0;width:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;padding:4px 16px;scroll-padding-inline:16px;touch-action:pan-x pinch-zoom;-webkit-overflow-scrolling:touch;user-select:none}
 .tabs::-webkit-scrollbar{display:none}
-.tab{display:flex;flex:0 0 auto;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:36px;padding:7px 9px;border:1px solid rgba(220,193,240,.38);border-radius:8px;background:rgba(37,16,57,.82);color:#ffffff;font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;text-align:center;white-space:nowrap;scroll-snap-align:start;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background-color 140ms ease,border-color 140ms ease}
-.tab svg{flex-shrink:0;width:14px;height:14px;color:currentColor}
-.tabArrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:none;align-items:center;justify-content:center;width:24px;height:30px;padding:0;border:1px solid rgba(255,75,86,.6);border-radius:7px;background:rgba(20,8,30,.94);color:#ff3b46;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.tabArrow:first-child{left:-4px}
-.tabArrow:last-child{right:-4px}
+.tab{position:relative;isolation:isolate;display:flex;flex:0 0 auto;align-items:center;justify-content:center;gap:6px;min-width:0;height:38px;padding:0 15px;border:1px solid rgba(184,146,236,.34);border-radius:999px;background-color:rgba(40,17,64,.88);color:#e9defb;font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;text-align:center;white-space:nowrap;scroll-snap-align:start;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:color 220ms ease,background-color 220ms ease,border-color 220ms ease,transform 160ms ease}
+.tab svg{flex-shrink:0;width:16px;height:16px;color:currentColor;transition:color 220ms ease}
+.tab::before,.tab::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity 230ms ease}
+/* fill: thin gold arc near the right end over a violet gradient */
+.tab::before{z-index:-1;background:radial-gradient(100% 140% at 0% 50%,transparent 88.5%,rgba(255,216,132,.75) 90.5%,rgba(255,216,132,.25) 92.5%,transparent 94.5%),linear-gradient(135deg,#a45cff 0%,#7431dc 48%,#4b1a9c 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 10px rgba(52,14,110,.45)}
+/* outer ring: lavender on the left turning gold around the right curve */
+.tab::after{padding:2px;background:linear-gradient(90deg,rgba(214,180,255,.32) 0%,rgba(214,180,255,.32) 55%,#ffe7a8 80%,#f0b443 92%,#c8861f 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.tabActive,.tabActive:hover{border-color:transparent;color:#fff}
+.tabActive::before,.tabActive::after{opacity:1}
+.tabActive svg{color:#ffd36b}
+.tab:active{transform:scale(.97)}
+.tabArrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:none;align-items:center;justify-content:center;width:26px;height:30px;padding:0;border:0;border-radius:6px;background:transparent;color:#ffd36b;box-shadow:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity 200ms ease}
+.tabArrow:first-child{left:-2px}
+.tabArrow:last-child{right:-2px}
 .tabsScrollable .tabArrow{display:flex}
-.tabArrow:disabled{opacity:.4;cursor:default}
-.tabArrow svg{width:18px;height:20px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+/* "more this way" cue: the side that still hides chips fades out; the gold arrows sit on that fade */
+.tabsMoreRight .tabs{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent)}
+.tabsMoreLeft .tabs{-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px);mask-image:linear-gradient(90deg,transparent,#000 56px)}
+.tabsMoreLeft.tabsMoreRight .tabs{-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent)}
+.tabArrow:disabled{opacity:0;pointer-events:none}
+.tabArrow svg{width:18px;height:18px}
 .tab:focus-visible,.tabArrow:focus-visible{outline:2px solid #f5c451;outline-offset:-2px}
-.tabActive,.tabActive:hover{background:rgba(245,196,81,.88);border-color:rgba(255,225,145,.6);color:#2b1740}
-@media(hover:hover){.tab:not(.tabActive):hover{background-color:rgba(90,53,119,.5)}}
-@media(min-width:1024px){.tabsFrame{width:100%;margin-inline:0;padding:4px;border:1px solid rgba(221,181,102,.3);border-radius:16px;background:#21102e}.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;overflow:visible;padding:0}.tab{min-width:0;min-height:46px;padding:10px 12px;border-color:transparent;border-radius:12px;background:transparent;font-size:.9rem;white-space:normal}.tab svg{width:16px;height:16px}.tabsScrollable .tabArrow{display:none}.tabActive,.tabActive:hover{background:linear-gradient(180deg,#f8d56a 0%,#f5c451 55%,#e6a82e 100%);font-weight:700}}
-@media(prefers-reduced-motion:reduce){.tab{transition:none}}
+@media(hover:hover){.tab:not(.tabActive):hover{background-color:rgba(86,44,128,.72);border-color:rgba(206,172,250,.5);color:#fff}}
+@media(min-width:1024px){
+  .tabsFrame{width:100%;margin-inline:0;padding:4px;border:1px solid rgba(184,146,236,.36);border-radius:999px;background:linear-gradient(180deg,#2a1243 0%,#1d0b31 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+  .tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;overflow:visible;padding:0}
+  /* hairline dividers between items, hidden on both sides of the active pill */
+  .tab{height:38px;padding:0 12px;border-color:transparent;background:linear-gradient(rgba(200,168,245,.22),rgba(200,168,245,.22)) left center/1px 46% no-repeat;font-size:.92rem;white-space:normal}
+  .tab{gap:8px}
+  .tab svg{width:19px;height:19px}
+  .tab:first-child,.tabActive,.tabActive+.tab{background-size:0 0}
+  .tab:focus-visible{outline-offset:1px}
+  .tab:active{transform:none}
+  .tabsScrollable .tabArrow{display:none}
+  .tabs,.tabsMoreLeft .tabs,.tabsMoreRight .tabs{-webkit-mask-image:none;mask-image:none}
+}
+@media(min-width:1024px) and (hover:hover){.tab:not(.tabActive):hover{background-color:rgba(120,70,190,.16);border-color:transparent}}
+@media(prefers-reduced-motion:reduce){.tab,.tab svg,.tab::before,.tab::after{transition:none}.tab:active{transform:none}}
 
 /* =========================================================
    Sections
