@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { CalendarFeed, CalendarMatch } from "@/lib/live-football/calendar";
 import styles from "@/app/landing.module.css";
 
@@ -48,6 +48,21 @@ function Crest({ src, name }: { src: string | null; name: string }) {
 export default function LeagueFixtures({ initial }: { initial: CalendarFeed | null }) {
   const [feed, setFeed] = useState(initial);
   const [league, setLeague] = useState<LeagueCode>("all");
+  // WAI-ARIA Tabs pattern: each tab controls the one panel; the panel is labelled by the selected tab
+  const baseId = useId();
+  const tabId = (i: number) => `${baseId}-tab-${i}`;
+  const panelId = `${baseId}-panel`;
+  const selectedIndex = LEAGUES.findIndex((l) => l.code === league);
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const last = LEAGUES.length - 1;
+    const next = e.key === "ArrowRight" ? (selectedIndex === last ? 0 : selectedIndex + 1)
+      : e.key === "ArrowLeft" ? (selectedIndex === 0 ? last : selectedIndex - 1)
+      : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setLeague(LEAGUES[next].code);
+    document.getElementById(tabId(next))?.focus();
+  };
   // `now` only exists after mount so server HTML and first client render match
   const [now, setNow] = useState<number | null>(null);
 
@@ -81,21 +96,31 @@ export default function LeagueFixtures({ initial }: { initial: CalendarFeed | nu
 
   return (
     <div className={styles.fixtures}>
-      <div className={styles.fixtureTabs} role="tablist" aria-label="เลือกลีก">
-        {LEAGUES.map((l) => (
-          <button key={l.code} type="button" role="tab" aria-selected={league === l.code} onClick={() => setLeague(l.code)}>
+      <div className={styles.fixtureTabs} role="tablist" aria-label="เลือกลีก" onKeyDown={onTabKey}>
+        {LEAGUES.map((l, i) => (
+          <button
+            key={l.code}
+            id={tabId(i)}
+            type="button"
+            role="tab"
+            aria-selected={league === l.code}
+            aria-controls={panelId}
+            tabIndex={league === l.code ? 0 : -1}
+            onClick={() => setLeague(l.code)}
+          >
             {l.label}
             <span>{counts[l.code] ?? 0}</span>
           </button>
         ))}
       </div>
 
+      <div role="tabpanel" id={panelId} aria-labelledby={tabId(selectedIndex)}>
       {!feed ? (
         <p className={styles.fixtureEmpty}>กำลังโหลดโปรแกรมการแข่งขัน…</p>
       ) : list.length === 0 ? (
         <p className={styles.fixtureEmpty}>ยังไม่มีคู่ที่กำลังจะแข่งในเดือนนี้สำหรับลีกที่เลือก</p>
       ) : (
-        <ol className={styles.fixtureList} role="tabpanel">
+        <ol className={styles.fixtureList}>
           {list.map((m, i) => {
             const day = dayFmt.format(Date.parse(m.startsAt));
             const header = i === 0 || dayFmt.format(Date.parse(list[i - 1].startsAt)) !== day ? day : null;
@@ -117,7 +142,7 @@ export default function LeagueFixtures({ initial }: { initial: CalendarFeed | nu
           })}
         </ol>
       )}
-
+      </div>
     </div>
   );
 }

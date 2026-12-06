@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { Kanit } from "next/font/google";
+import { Inter, Kanit } from "next/font/google";
 import "./globals.css";
 import RouteShell from "@/components/landing/RouteShell";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
@@ -16,6 +16,15 @@ const kanit = Kanit({
   display: "swap",
   variable: "--font-kanit",
 });
+// Inter was a render-blocking <link> to fonts.googleapis.com. Self-hosting it keeps the @font-face family
+// name "Inter", so globals.css (--font-family: 'Inter'), landing.module.css and ThemeLoader work unchanged.
+// Variable font (one file covers the 400–800 weights in use); not preloaded, same as the old stylesheet.
+const inter = Inter({
+  subsets: ["latin", "latin-ext"],
+  display: "swap",
+  preload: false,
+  variable: "--font-inter",
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
@@ -25,16 +34,17 @@ export async function generateMetadata(): Promise<Metadata> {
     title: TITLE,
     description: DESCRIPTION,
     keywords: ["SNAKE168", "สล็อต", "คาสิโน", "สล็อตออนไลน์", "ค่ายเกม"],
+    // metadataBase makes every page's relative canonical / OG URL absolute on the one SEO domain.
     metadataBase: new URL(canonicalOrigin),
 
-    // บอก Google ว่าเนื้อหาตัวจริงอยู่โดเมนเดียว — กัน 9 โดเมนแย่งคะแนนกันเอง
-    alternates: { canonical: "/" },
+    // No default canonical, og:url or robots here: metadata merges shallowly, so a root value is inherited by every
+    // page that doesn't set its own (the 404 page got canonical "/" and a second, contradicting robots tag).
+    // Each indexable page declares its own canonical; /login and /register keep theirs in their segment layouts.
 
     // 🎯 Open Graph (Facebook, LINE, Discord)
     openGraph: {
       title: TITLE,
       description: DESCRIPTION,
-      url: canonicalOrigin,
       siteName: "SNAKE168",
       images: [
         {
@@ -55,19 +65,14 @@ export async function generateMetadata(): Promise<Metadata> {
       description: DESCRIPTION,
       images: ["/og-image.png"],
     },
-
-    robots: { index: true, follow: true },
   };
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="th" className={kanit.variable}>
+    <html lang="th" className={`${kanit.variable} ${inter.variable}`}>
       <head>
         <link rel="icon" href="/logos.png" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       {/* 🆕 Structured Data */}
         <script
           type="application/ld+json"

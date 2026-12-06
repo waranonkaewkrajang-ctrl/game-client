@@ -14,7 +14,7 @@ function wsOrigin(): string {
 // Frame sources follow PLAYER_HOSTS so a player-domain change is reflected here automatically.
 const cspReportOnly = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com", // Cloudflare Web Analytics beacon (injected by Cloudflare)
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",

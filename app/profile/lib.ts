@@ -1,6 +1,7 @@
 // Small client helpers shared by the profile components.
 
 import { markSignedOut } from "@/lib/session-marker";
+import { revokeToken } from "@/lib/api";
 
 /** SweetAlert2 is loaded only when a dialog/toast is actually needed. */
 export async function swal() {
@@ -66,6 +67,8 @@ export async function confirmLogout() {
     reverseButtons: true,
   });
   if (res.isConfirmed) {
+    // revoke on the server first: the full-page navigation below would cancel a request still in flight
+    await revokeToken(localStorage.getItem("user_token"));
     localStorage.removeItem("user_token");
     localStorage.removeItem("user_data");
     markSignedOut();

@@ -6,7 +6,7 @@ import Image from "next/image";
 import { avatarSrc, loadAvatar, reconcileAvatar, subscribeAvatar } from "@/app/profile/avatars";
 import { getAvatarPath } from "@/app/profile/utils/avatar";
 import { useTranslation } from "react-i18next";
-import api from "@/lib/api";
+import api, { revokeToken } from "@/lib/api";
 import { markSignedIn, markSignedOut } from "@/lib/session-marker";
 import { readStoredUsername } from "@/lib/safe-json";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -63,7 +63,7 @@ export default function Navbar() {
   }, [menuOpen]);
 
   const handleLogout = () => {
-    api.post("/auth/logout").catch(() => {});
+    void revokeToken(localStorage.getItem("user_token")); // read before the token is removed below
     localStorage.removeItem("user_token");
     localStorage.removeItem("user_data");
     markSignedOut();
