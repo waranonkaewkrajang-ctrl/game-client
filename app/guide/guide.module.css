@@ -28,7 +28,7 @@
 .toc { position: sticky; top: 16px; }
 .toc details { border: 1px solid var(--line); border-radius: 10px; background: #ffffff06; }
 .toc summary { padding: 10px 14px; font-weight: 700; cursor: pointer; }
-.toc ol { margin: 0; padding: 0 14px 12px 32px; display: grid; gap: 6px; font-size: 14px; }
+.toc ol { margin: 0; padding: 4px 14px 12px 32px; display: grid; gap: 8px; font-size: 14px; } /* ≥ 24px between link centres and from the <summary> above (WCAG 2.5.8) */
 .toc a { color: var(--muted); }
 .toc a:hover { color: var(--gold); }
 

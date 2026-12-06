@@ -195,6 +195,17 @@ export default async function Home() {
     "@type": "FAQPage",
     mainEntity: questions.map((q) => ({ "@type": "Question", name: q.question, acceptedAnswer: { "@type": "Answer", text: q.answer } })),
   };
+  // Site-level entity: the official name and the logo shown in the header. Only owner-confirmed facts —
+  // no alternateName / sameAs until other names or official profiles are confirmed.
+  const origin = seoOrigin();
+  const organizationJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "@id": `${origin}/#organization`,
+    name: "SNAKE168",
+    url: `${origin}/`,
+    logo: `${origin}/images/logo/snake168-text-logo.webp`,
+  };
 
   return (
     <div className={styles.page} id="top">
@@ -392,6 +403,7 @@ export default async function Home() {
 
       <SiteFooter items={navigation} brandHref="#top" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd).replace(/</g, "\\u003c") }} />
     </div>
   );
 }
