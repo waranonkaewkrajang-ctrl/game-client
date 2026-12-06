@@ -4,6 +4,8 @@ import { parseFeed, reconcileFeed, isFinished, validatePlayerUrl } from './model
 import type { FootballFeed, FootballMatch, PlayerLink } from './model';
 
 const FEED_ORIGIN = 'https://api-streaming-channels.askmebet.live';
+// Player-link mint moved from askmebet.live (now a 301 to askmelive.com's homepage) to askmelive.com.
+const PLAYER_MINT_ORIGIN = 'https://askmelive.com';
 const FEED_TTL = 10_000;
 // Upstream player links must be OPENED within a few seconds of minting (measured: OK at 0 s, "LINK TIME OUT"
 // at 10 s; once playing they keep playing). So links are minted on demand for the match a viewer opens and
@@ -122,7 +124,7 @@ export async function openPlayer(matchId: string, client: string): Promise<Playe
   if (!allowClient(client)) throw new PlayerError('เปิดคู่ถี่เกินไป กรุณารอสักครู่', 429);
   await acquireSlot();
   try {
-    const data = await readJSON(`https://askmebet.live/matches/${matchId}?uid=${randomUUID()}`) as { data?: unknown };
+    const data = await readJSON(`${PLAYER_MINT_ORIGIN}/matches/${matchId}?uid=${randomUUID()}`) as { data?: unknown };
     return { id: matchId, url: validatePlayerUrl(data.data), mintedAt: Date.now() };
   } catch (error) {
     if (error instanceof PlayerError) throw error;
