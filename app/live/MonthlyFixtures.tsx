@@ -11,20 +11,27 @@ export function useMonthlyCalendar() {
     const abort = new AbortController();
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
+    // Server and browser clocks can disagree for a few seconds at Bangkok midnight. When the month we
+    // receive is not the browser's month, retry soon (30 s, doubling to the normal 15 min) instead of
+    // leaving the table empty until the next regular refresh.
+    let monthMismatches = 0;
     async function update() {
       if (!active) return;
       if (document.visibilityState === 'hidden') { timer = setTimeout(update, 10_000); return; }
       const day = calendarDay(Date.now());
       setToday(day);
       const nextMidnight = Date.parse(`${day}T00:00:00+07:00`) + 24 * 60 * 60_000;
+      let delay = 15 * 60_000;
       try {
         const response = await fetch('/api/live-football/calendar', { cache: 'no-store', signal: abort.signal });
         if (!response.ok) throw new Error('Calendar unavailable');
         const data: CalendarFeed = await response.json();
-        if (active && data.month === calendarDay(Date.now()).slice(0, 7)) { setFeed(data); setError(false); }
+        if (!active) return;
+        if (data.month === calendarDay(Date.now()).slice(0, 7)) { monthMismatches = 0; setFeed(data); setError(false); }
+        else delay = Math.min(delay, 30_000 * 2 ** monthMismatches++);
       } catch { if (active) setError(true); }
       finally {
-        if (active) timer = setTimeout(update, Math.max(0, Math.min(15 * 60_000, nextMidnight - Date.now())));
+        if (active) timer = setTimeout(update, Math.max(0, Math.min(delay, nextMidnight - Date.now())));
       }
     }
     void update();
