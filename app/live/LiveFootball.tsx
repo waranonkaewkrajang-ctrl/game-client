@@ -33,6 +33,12 @@ export default function LiveFootball({ initialMatchId }: { initialMatchId?: stri
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [checkedAt, setCheckedAt] = useState(0);
   const [schedule, setSchedule] = useState<ScheduleFeed | null>(null);
+  const [scheduleSettled, setScheduleSettled] = useState(false);
+  // Show the fixture list once all sources (provider programme, month calendar, live feed) have answered, so it
+  // appears complete instead of growing from ~40 to ~170 rows. Both come from warm server caches; if one
+  // is slow or down, the list still appears after 4 s with whatever has arrived.
+  const [listWaitOver, setListWaitOver] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setListWaitOver(true), 4000); return () => clearTimeout(t); }, []);
   const [scheduleNow, setScheduleNow] = useState(0);
   const [links, setLinks] = useState<MatchLink[]>([]);
   const feedRef = useRef(initialFeed);
@@ -59,7 +65,7 @@ export default function LiveFootball({ initialMatchId }: { initialMatchId?: stri
         const data: ScheduleFeed = await response.json();
         if (active) setSchedule(data);
       } catch { /* Keep the last schedule; retry silently in the background. */ }
-      finally { if (active) timer = setTimeout(updateSchedule, 60_000); }
+      finally { if (active) { setScheduleSettled(true); timer = setTimeout(updateSchedule, 60_000); } }
     }
     void updateSchedule();
     return () => { active = false; abort.abort(); clearTimeout(timer); };
@@ -271,6 +277,7 @@ export default function LiveFootball({ initialMatchId }: { initialMatchId?: stri
       return match ? { ...event, ambId: match.id, live: true, status: match.clock || 'กำลังถ่ายทอดสด' } : { ...event, live: false };
     }),
   ];
+  const listLoading = (!calendar.feed && !feed.updatedAt) || (!listWaitOver && (!calendar.settled || !scheduleSettled || !feed.updatedAt));
   const current = feed.matches.find(match => match.id === viewing?.id) ?? viewing?.match;
   const selected = fixtures.find(match => match.id === (viewing?.id ?? initialMatchId) || (viewing && match.ambId === viewing.id));
   const showFrame = viewing && current?.state !== 'ended';
@@ -306,8 +313,8 @@ export default function LiveFootball({ initialMatchId }: { initialMatchId?: stri
     </header>}
     <div className={styles.content}>
     <div className={styles.sectionBar}>{initialMatchId ? <h1 className={styles.watchTitle}>รับชมฟุตบอล</h1> : <h2 className={styles.sectionTitle}>ถ่ายทอดสด</h2>}<span className={styles.sportTag}>⚽ ฟุตบอล</span><span className={styles.liveTotal}><i /> {live.length} คู่กำลังถ่ายทอดสด</span></div>
-    {initialMatchId ? <div className={styles.watchLayout}><div className={styles.watchMain}>{player}<div className={styles.watchHelp}><Link href="/live">← ดูตารางการแข่งขันทั้งหมด</Link><a href="https://lin.ee/rjOBayDx" target="_blank" rel="noopener noreferrer">ติดต่อเจ้าหน้าที่ ↗</a></div></div><aside className={styles.watchSidebar}><FixtureBrowser matches={fixtures} loading={!calendar.feed && !feed.updatedAt} compact selectedId={selected?.id} today={calendar.today} /></aside></div>
-      : <><FixtureBrowser matches={fixtures} loading={!calendar.feed && !feed.updatedAt} today={calendar.today} /></>}
+    {initialMatchId ? <div className={styles.watchLayout}><div className={styles.watchMain}>{player}<div className={styles.watchHelp}><Link href="/live">← ดูตารางการแข่งขันทั้งหมด</Link><a href="https://lin.ee/rjOBayDx" target="_blank" rel="noopener noreferrer">ติดต่อเจ้าหน้าที่ ↗</a></div></div><aside className={styles.watchSidebar}><FixtureBrowser matches={listLoading ? [] : fixtures} loading={listLoading} compact selectedId={selected?.id} today={calendar.today} /></aside></div>
+      : <><FixtureBrowser matches={listLoading ? [] : fixtures} loading={listLoading} today={calendar.today} /></>}
     </div>
   </div></main>;
 }
