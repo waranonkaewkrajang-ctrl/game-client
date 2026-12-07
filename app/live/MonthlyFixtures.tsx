@@ -14,21 +14,17 @@ export function useMonthlyCalendar() {
     async function update() {
       if (!active) return;
       if (document.visibilityState === 'hidden') { timer = setTimeout(update, 10_000); return; }
-      const day = calendarDay(Date.now());
-      setToday(day);
-      const nextMidnight = Date.parse(`${day}T00:00:00+07:00`) + 24 * 60 * 60_000;
+      setToday(calendarDay(Date.now()));
       try {
         const response = await fetch('/api/live-football/calendar', { cache: 'no-store', signal: abort.signal });
         if (!response.ok) throw new Error('Calendar unavailable');
         const data: CalendarFeed = await response.json();
-        if (active && data.month === calendarDay(Date.now()).slice(0, 7)) { setFeed(data); setError(false); }
+        if (active) { setFeed(data); setError(false); }
       } catch { if (active) setError(true); }
-      finally {
-        if (active) timer = setTimeout(update, Math.max(0, Math.min(15 * 60_000, nextMidnight - Date.now())));
-      }
+      finally { if (active) timer = setTimeout(update, 15 * 60_000); }
     }
     void update();
     return () => { active = false; abort.abort(); clearTimeout(timer); };
   }, []);
-  return { feed: feed?.month === today.slice(0, 7) ? feed : null, error, today };
+  return { feed, error, today };
 }

@@ -1,67 +1,31 @@
 import 'server-only';
 import { calendarDay, calendarLeagues, parseCalendar } from './calendar';
 import type { CalendarFeed } from './calendar';
-
-type Store = { month: string; feed?: CalendarFeed; attempted: number; pending?: Promise<CalendarFeed> };
+type Store = { feed?: CalendarFeed; attempted: number; pending?: Promise<CalendarFeed> };
 const globalCache = globalThis as typeof globalThis & { __snakeCalendar?: Store };
-
-async function fetchCalendar(code: string, label: string, dates: string, month: string) {
-  const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${code}/scoreboard?dates=${dates}&limit=1000`, {
-    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(label);
-  return parseCalendar(await response.json(), label, month);
-}
-
+const store = globalCache.__snakeCalendar ??= { attempted: 0 };
 export async function footballCalendar(): Promise<CalendarFeed> {
-  const now = Date.now();
-  const month = calendarDay(now).slice(0, 7);
-  if (globalCache.__snakeCalendar?.month !== month) globalCache.__snakeCalendar = { month, attempted: 0 };
-  const store = globalCache.__snakeCalendar;
   if (store.pending) return store.pending;
-  if (store.feed && now - store.attempted < 15 * 60_000) return store.feed;
-  if (!store.feed && now - store.attempted < 60_000) throw new Error('Retry later');
-  store.attempted = now;
-
-  const monthQuery = month.replace('-', '');
-  // Bangkok midnight falls on the previous UTC date used by the ESPN scoreboard.
-  const boundaryQuery = new Date(`${month}-01T00:00:00+07:00`).toISOString().slice(0, 10).replaceAll('-', '');
+  const month = calendarDay(Date.now()).slice(0, 7);
+  if (store.feed?.month === month && Date.now() - store.attempted < 15 * 60_000) return store.feed;
+  if (!store.feed && Date.now() - store.attempted < 60_000) throw new Error('Retry later');
+  store.attempted = Date.now();
   store.pending = (async () => {
-    const results = await Promise.all(Object.entries(calendarLeagues).map(async ([code, label]) => ({
-      label,
-      sources: await Promise.allSettled([
-        fetchCalendar(code, label, boundaryQuery, month),
-        fetchCalendar(code, label, monthQuery, month),
-      ]),
-    })));
-    const unavailable = results.filter(result => result.sources.some(source => source.status === 'rejected'))
-      .map(result => result.label);
-    if (results.every(result => result.sources.every(source => source.status === 'rejected'))) {
-      if (store.feed) return store.feed = { ...store.feed, unavailable };
+    const results = await Promise.allSettled(Object.entries(calendarLeagues).map(async ([code, label]) => {
+      const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${code}/scoreboard?dates=${month.replace('-', '')}&limit=1000`, {
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error(label);
+      return parseCalendar(await response.json(), label, month);
+    }));
+    const unavailable = Object.values(calendarLeagues).filter((_, index) => results[index].status === 'rejected');
+    if (unavailable.length === results.length) {
+      if (store.feed?.month === month) return store.feed = { ...store.feed, unavailable };
       throw new Error('Calendar unavailable');
     }
-    const matches = new Map<string, CalendarFeed['matches'][number]>();
-    for (const { label, sources } of results) {
-      if (sources.some(source => source.status === 'rejected')) {
-        for (const match of store.feed?.matches ?? []) {
-          if (match.league !== label) continue;
-          const utcDay = new Date(match.startsAt).toISOString().slice(0, 10).replaceAll('-', '');
-          const source = utcDay === boundaryQuery ? sources[0] : sources[1];
-          if (source.status === 'rejected') matches.set(match.id, match);
-        }
-      }
-      for (const source of sources) {
-        if (source.status === 'fulfilled') {
-          for (const match of source.value) matches.set(match.id, match);
-        }
-      }
-    }
-    store.feed = {
-      month,
-      matches: [...matches.values()].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
-      updatedAt: Date.now(),
-      unavailable,
-    };
+    const matches = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    store.feed = { month, matches, updatedAt: Date.now(), unavailable };
     return store.feed;
   })();
   try { return await store.pending; } finally { store.pending = undefined; }
