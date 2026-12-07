@@ -9,6 +9,7 @@ import { SiteFooter, SiteHeader } from "@/components/landing/SiteChrome";
 import { guideBySlug } from "@/content/guides";
 import { CATALOGUE, FACTS_CHECKED_LABEL, FOOTBALL_LEAGUES, LOBBY_CATEGORIES, providerLogos } from "@/content/site-facts";
 import type { CalendarFeed } from "@/lib/live-football/calendar";
+import { footballCalendar } from "@/lib/live-football/calendar-server";
 import { homeFixtures } from "@/lib/live-football/fixtures-server";
 import { seoOrigin } from "@/lib/seo-origin";
 import styles from "./landing.module.css";
@@ -148,10 +149,16 @@ const features: Feature[] = [
   },
 ];
 
-/** the page must never wait long on the upstream fixtures feed — fall back to client loading */
-async function initialFixtures(): Promise<CalendarFeed | null> {
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
-  return Promise.race([homeFixtures().catch(() => null), timeout]);
+const within = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
+
+/**
+ * The month's fixtures (same calendar as /live); when that source is slow or down, today's programme
+ * from the stream provider. The page waits at most ~0.5 s; a refresh still in flight finishes in the background and the client loads it.
+ */
+async function initialFixtures(): Promise<{ feed: CalendarFeed | null; monthly: boolean }> {
+  const month = await Promise.race([footballCalendar().catch(() => null), within(200)]);
+  if (month?.matches.length) return { feed: month, monthly: true };
+  return { feed: await Promise.race([homeFixtures().catch(() => null), within(300)]), monthly: false };
 }
 
 const CATEGORY_INFO: Record<string, { text: string; count?: string; guide: string }> = {
@@ -323,7 +330,7 @@ export default async function Home() {
         </div>
 
         <section id="fixtures" className={styles.block} aria-label="โปรแกรมฟุตบอล">
-          <LeagueFixtures initial={fixtures} />
+          <LeagueFixtures initial={fixtures.feed} monthly={fixtures.monthly} />
         </section>
 
         <section className={styles.block} aria-labelledby="steps-title">

@@ -45,7 +45,7 @@ function Crest({ src, name }: { src: string | null; name: string }) {
   return <img src={src} alt="" width={36} height={36} loading="lazy" decoding="async" className={styles.crest} />;
 }
 
-export default function LeagueFixtures({ initial }: { initial: CalendarFeed | null }) {
+export default function LeagueFixtures({ initial, monthly }: { initial: CalendarFeed | null; monthly: boolean }) {
   const [feed, setFeed] = useState(initial);
   const [failed, setFailed] = useState(false);
   const [league, setLeague] = useState<LeagueCode>("all");
@@ -70,20 +70,21 @@ export default function LeagueFixtures({ initial }: { initial: CalendarFeed | nu
   useEffect(() => {
     let alive = true;
     const tick = () => alive && setNow(Date.now());
-    const load = () =>
-      fetch("/api/live-football/fixtures")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: CalendarFeed | null) => {
-          if (!alive) return;
-          if (data?.matches) { setFeed(data); setFailed(false); } else setFailed(true);
-        })
-        .catch(() => { if (alive) setFailed(true); });
+    const read = (path: string) =>
+      fetch(path).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<CalendarFeed | null>;
+    // the month's calendar (same source as /live); today's provider programme only when it is unavailable
+    const load = async () => {
+      const month = await read("/api/live-football/calendar");
+      const data = month?.matches?.length ? month : await read("/api/live-football/fixtures");
+      if (!alive) return;
+      if (data?.matches) { setFeed(data); setFailed(false); } else setFailed(true);
+    };
     tick();
-    if (!initial) load();
+    if (!initial || !monthly) void load();
     const clock = setInterval(tick, 30_000);
     const refresh = setInterval(load, REFRESH_MS);
     return () => { alive = false; clearInterval(clock); clearInterval(refresh); };
-  }, [initial]);
+  }, [initial, monthly]);
 
   const list = useMemo(() => {
     if (!feed) return [];
@@ -122,7 +123,7 @@ export default function LeagueFixtures({ initial }: { initial: CalendarFeed | nu
       {!feed ? (
         <p className={styles.fixtureEmpty}>{failed ? "ยังโหลดโปรแกรมการแข่งขันไม่ได้ในขณะนี้ ระบบจะลองใหม่อัตโนมัติ" : "กำลังโหลดโปรแกรมการแข่งขัน…"}</p>
       ) : list.length === 0 ? (
-        <p className={styles.fixtureEmpty}>ยังไม่มีคู่ที่กำลังจะแข่งวันนี้สำหรับลีกที่เลือก</p>
+        <p className={styles.fixtureEmpty}>ยังไม่มีคู่ที่กำลังจะแข่งสำหรับลีกที่เลือก</p>
       ) : (
         <ol className={styles.fixtureList}>
           {list.map((m, i) => {
