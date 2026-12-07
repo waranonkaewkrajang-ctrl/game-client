@@ -9,7 +9,7 @@ import { SiteFooter, SiteHeader } from "@/components/landing/SiteChrome";
 import { guideBySlug } from "@/content/guides";
 import { CATALOGUE, FACTS_CHECKED_LABEL, FOOTBALL_LEAGUES, LOBBY_CATEGORIES, providerLogos } from "@/content/site-facts";
 import type { CalendarFeed } from "@/lib/live-football/calendar";
-import { footballCalendar } from "@/lib/live-football/calendar-server";
+import { homeFixtures } from "@/lib/live-football/fixtures-server";
 import { seoOrigin } from "@/lib/seo-origin";
 import styles from "./landing.module.css";
 
@@ -151,7 +151,7 @@ const features: Feature[] = [
 /** the page must never wait long on the upstream fixtures feed — fall back to client loading */
 async function initialFixtures(): Promise<CalendarFeed | null> {
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
-  return Promise.race([footballCalendar().catch(() => null), timeout]);
+  return Promise.race([homeFixtures().catch(() => null), timeout]);
 }
 
 const CATEGORY_INFO: Record<string, { text: string; count?: string; guide: string }> = {

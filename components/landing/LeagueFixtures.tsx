@@ -41,12 +41,13 @@ function relative(startsAt: string, now: number, status: string) {
 
 function Crest({ src, name }: { src: string | null; name: string }) {
   if (!src) return <span className={styles.crestFallback} aria-hidden="true">{name.slice(0, 1)}</span>;
-  // eslint-disable-next-line @next/next/no-img-element -- remote crest from ESPN CDN (optimizer is local-only by config)
+  // eslint-disable-next-line @next/next/no-img-element -- remote crest from the fixture provider CDN (optimizer is local-only by config)
   return <img src={src} alt="" width={36} height={36} loading="lazy" decoding="async" className={styles.crest} />;
 }
 
 export default function LeagueFixtures({ initial }: { initial: CalendarFeed | null }) {
   const [feed, setFeed] = useState(initial);
+  const [failed, setFailed] = useState(false);
   const [league, setLeague] = useState<LeagueCode>("all");
   // WAI-ARIA Tabs pattern: each tab controls the one panel; the panel is labelled by the selected tab
   const baseId = useId();
@@ -70,10 +71,13 @@ export default function LeagueFixtures({ initial }: { initial: CalendarFeed | nu
     let alive = true;
     const tick = () => alive && setNow(Date.now());
     const load = () =>
-      fetch("/api/live-football/calendar", { cache: "no-store" })
+      fetch("/api/live-football/fixtures")
         .then((r) => (r.ok ? r.json() : null))
-        .then((data: CalendarFeed | null) => { if (alive && data?.matches) setFeed(data); })
-        .catch(() => {});
+        .then((data: CalendarFeed | null) => {
+          if (!alive) return;
+          if (data?.matches) { setFeed(data); setFailed(false); } else setFailed(true);
+        })
+        .catch(() => { if (alive) setFailed(true); });
     tick();
     if (!initial) load();
     const clock = setInterval(tick, 30_000);
@@ -116,9 +120,9 @@ export default function LeagueFixtures({ initial }: { initial: CalendarFeed | nu
 
       <div role="tabpanel" id={panelId} aria-labelledby={tabId(selectedIndex)}>
       {!feed ? (
-        <p className={styles.fixtureEmpty}>กำลังโหลดโปรแกรมการแข่งขัน…</p>
+        <p className={styles.fixtureEmpty}>{failed ? "ยังโหลดโปรแกรมการแข่งขันไม่ได้ในขณะนี้ ระบบจะลองใหม่อัตโนมัติ" : "กำลังโหลดโปรแกรมการแข่งขัน…"}</p>
       ) : list.length === 0 ? (
-        <p className={styles.fixtureEmpty}>ยังไม่มีคู่ที่กำลังจะแข่งในเดือนนี้สำหรับลีกที่เลือก</p>
+        <p className={styles.fixtureEmpty}>ยังไม่มีคู่ที่กำลังจะแข่งวันนี้สำหรับลีกที่เลือก</p>
       ) : (
         <ol className={styles.fixtureList}>
           {list.map((m, i) => {
