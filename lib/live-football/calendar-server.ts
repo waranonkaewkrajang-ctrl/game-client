@@ -6,10 +6,14 @@ type Store = { month: string; feed?: CalendarFeed; attempted: number; pending?: 
 const globalCache = globalThis as typeof globalThis & { __snakeCalendar?: Store };
 
 async function fetchCalendar(code: string, label: string, dates: string, month: string) {
-  const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${code}/scoreboard?dates=${dates}&limit=1000`, {
+  // site.api.espn.com refuses this server (Akamai 403); site.web.api.espn.com serves the same scoreboard API.
+  const response = await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/${code}/scoreboard?dates=${dates}&limit=1000`, {
     cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error(label);
+  if (!response.ok) {
+    console.warn('[live-football/calendar] ESPN HTTP', response.status, { code, dates });
+    throw new Error(label);
+  }
   return parseCalendar(await response.json(), label, month);
 }
 
