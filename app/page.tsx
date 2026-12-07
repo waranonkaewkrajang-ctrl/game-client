@@ -11,6 +11,7 @@ import { CATALOGUE, FACTS_CHECKED_LABEL, FOOTBALL_LEAGUES, LOBBY_CATEGORIES, pro
 import type { CalendarFeed } from "@/lib/live-football/calendar";
 import { footballCalendar } from "@/lib/live-football/calendar-server";
 import { homeFixtures } from "@/lib/live-football/fixtures-server";
+import { firstView, type FixtureLeague } from "@/lib/live-football/fixtures-view";
 import { seoOrigin } from "@/lib/seo-origin";
 import styles from "./landing.module.css";
 
@@ -153,12 +154,14 @@ const within = (ms: number) => new Promise<null>((resolve) => setTimeout(() => r
 
 /**
  * The month's fixtures (same calendar as /live); when that source is slow or down, today's programme
- * from the stream provider. The page waits at most ~0.5 s; a refresh still in flight finishes in the background and the client loads it.
+ * from the stream provider. Both are served from a warm cache (stale-while-revalidate), so the page does not wait on an upstream;
+ * only a cold cache (first seconds after a restart) falls through after ~0.1 s and the client loads it.
  */
-async function initialFixtures(): Promise<{ feed: CalendarFeed | null; monthly: boolean }> {
-  const month = await Promise.race([footballCalendar().catch(() => null), within(200)]);
-  if (month?.matches.length) return { feed: month, monthly: true };
-  return { feed: await Promise.race([homeFixtures().catch(() => null), within(300)]), monthly: false };
+async function initialFixtures(): Promise<{ feed: CalendarFeed | null; monthly: boolean; counts?: Record<FixtureLeague, number> }> {
+  const month = await Promise.race([footballCalendar().catch(() => null), within(60)]);
+  // a month feed the upstream has not refreshed for 15 min is too old to trust; use today's live programme
+  if (month?.matches.length && Date.now() - month.updatedAt < 15 * 60_000) return { ...firstView(month, Date.now()), monthly: true };
+  return { feed: await Promise.race([homeFixtures().catch(() => null), within(60)]), monthly: false };
 }
 
 const CATEGORY_INFO: Record<string, { text: string; count?: string; guide: string }> = {
@@ -330,7 +333,7 @@ export default async function Home() {
         </div>
 
         <section id="fixtures" className={styles.block} aria-label="โปรแกรมฟุตบอล">
-          <LeagueFixtures initial={fixtures.feed} monthly={fixtures.monthly} />
+          <LeagueFixtures initial={fixtures.feed} monthly={fixtures.monthly} counts={fixtures.counts} />
         </section>
 
         <section className={styles.block} aria-labelledby="steps-title">

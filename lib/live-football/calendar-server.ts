@@ -3,7 +3,10 @@ import { calendarDay, calendarLeagues, parseCalendar } from './calendar';
 import type { CalendarFeed } from './calendar';
 
 type Store = { month: string; feed?: CalendarFeed; attempted: number; pending?: Promise<CalendarFeed> };
-const globalCache = globalThis as typeof globalThis & { __snakeCalendar?: Store };
+const globalCache = globalThis as typeof globalThis & { __snakeCalendar?: Store; __snakeCalendarWarmer?: ReturnType<typeof setInterval> };
+// Fixtures must stay current (kick-off changes, live/finished status): refresh every 2 minutes, served
+// stale-while-revalidate so no visitor waits; the 30 s warmer keeps it fresh even with no traffic.
+const TTL = 2 * 60_000;
 
 async function fetchCalendar(code: string, label: string, dates: string, month: string) {
   // site.api.espn.com refuses this server (Akamai 403); site.web.api.espn.com serves the same scoreboard API.
@@ -22,8 +25,12 @@ export async function footballCalendar(): Promise<CalendarFeed> {
   const month = calendarDay(now).slice(0, 7);
   if (globalCache.__snakeCalendar?.month !== month) globalCache.__snakeCalendar = { month, attempted: 0 };
   const store = globalCache.__snakeCalendar;
-  if (store.pending) return store.pending;
-  if (store.feed && now - store.attempted < 15 * 60_000) return store.feed;
+  // Keep the cache warm without visitors: every 30 s, a call that finds it expired refreshes it.
+  globalCache.__snakeCalendarWarmer ??= setInterval(() => { footballCalendar().catch(() => {}); }, 30_000);
+  globalCache.__snakeCalendarWarmer.unref?.();
+  // Stale-while-revalidate: a refresh in progress never makes a visitor wait when a feed exists.
+  if (store.pending) return store.feed ?? store.pending;
+  if (store.feed && now - store.attempted < TTL) return store.feed;
   if (!store.feed && now - store.attempted < 60_000) throw new Error('Retry later');
   store.attempted = now;
 
@@ -68,5 +75,9 @@ export async function footballCalendar(): Promise<CalendarFeed> {
     };
     return store.feed;
   })();
-  try { return await store.pending; } finally { store.pending = undefined; }
+  const pending = store.pending;
+  const settle = () => { if (store.pending === pending) store.pending = undefined; };
+  pending.then(settle, settle);
+  // Serve the current month's previous feed at once; only a cold cache waits for the upstream.
+  return store.feed ?? pending;
 }

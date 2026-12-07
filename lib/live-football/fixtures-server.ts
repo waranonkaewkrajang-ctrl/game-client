@@ -6,11 +6,11 @@ import { isFinished, parseFeed } from './model';
 
 /**
  * Homepage fixtures from the stream provider's public programme feed (the same source as /live's list).
- * Fixture metadata only — no player links are minted here. Two upstream requests per refresh, shared by
+ * Fixture metadata only — no player links are minted here. Two upstream requests per minute at most, shared by
  * every visitor; a cached feed is served immediately and refreshed in the background so the page never waits.
  */
 const ORIGIN = 'https://api-streaming-channels.askmebet.live';
-const TTL = 5 * 60_000;
+const TTL = 60_000;
 const RETRY = 60_000;
 type Store = { feed?: CalendarFeed; attempted: number; pending?: Promise<CalendarFeed> };
 const shared = globalThis as typeof globalThis & { __snakeHomeFixtures?: Store };
