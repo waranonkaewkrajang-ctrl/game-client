@@ -25,7 +25,7 @@ const teamAliases: Record<string, string[][]> = {
   'ita.1': [['Internazionale', 'Inter Milan'], ['AC Milan', 'Milan'], ['AS Roma', 'Roma']],
   'ger.1': [['Bayern Munich', 'Bayern Munchen', 'FC Bayern Munchen'], ['Borussia Monchengladbach', 'Borussia Mgladbach'], ['FC Cologne', 'FC Koln', '1 FC Koln']],
 };
-function leagueCode(value: string): string | undefined {
+export function leagueCode(value: string): string | undefined {
   const normalized = normalizeTeam(value);
   return Object.entries(leagueNames).find(([, names]) => names.some(name => normalizeTeam(name) === normalized))?.[0];
 }
