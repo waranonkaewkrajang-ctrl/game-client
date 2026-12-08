@@ -1,3 +1,4 @@
+import { BRAND_ALIASES } from "@/lib/brand";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Inter, Kanit } from "next/font/google";
@@ -81,6 +82,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               "@context": "https://schema.org",
               "@type": "WebSite",
               "name": "SNAKE168",
+              "alternateName": BRAND_ALIASES,
               "url": seoOrigin(),
               "inLanguage": "th",
             }),
