@@ -45,6 +45,7 @@ const FOOTER_GUIDES: NavItem[] = [
   { href: "/guide/game-providers", text: "ค่ายเกม" },
   { href: "/guide/android-app", text: "แอป Android" },
   { href: "/guide/iphone-home-screen", text: "ใช้งานบน iPhone" },
+  { href: "/football", text: "โปรแกรมบอลวันนี้" },
   { href: "/guide/football-schedule", text: "โปรแกรมฟุตบอล" },
   { href: "/guide/responsible-play", text: "เล่นอย่างรับผิดชอบ" },
 ];

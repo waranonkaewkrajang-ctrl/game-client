@@ -342,6 +342,7 @@ export default async function Home() {
 
         <section id="fixtures" className={styles.block} aria-label="โปรแกรมฟุตบอล">
           <LeagueFixtures initial={fixtures.feed} monthly={fixtures.monthly} counts={fixtures.counts} />
+          <p className={styles.fixturesMore}><Link href="/football">ดูโปรแกรมบอลทั้งเดือน แยกรายลีก</Link></p>
         </section>
 
         <section className={styles.block} aria-labelledby="steps-title">
