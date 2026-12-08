@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteFooter, SiteHeader } from "@/components/landing/SiteChrome";
 import FixtureTable from "@/components/football/FixtureTable";
 import { FOOTBALL_PAGES, footballPage, leagueSummary, monthCalendar, thDay, thMonth, thTime, tonight } from "@/lib/football-pages";
 import { seoOrigin } from "@/lib/seo-origin";
 import landing from "@/app/landing.module.css";
-import guide from "@/app/guide/guide.module.css";
 import styles from "../football.module.css";
 import LeagueNav, { NAV } from "../LeagueNav";
+import { FaqBlock, FootballHero, Section } from "../Parts";
 
 type Props = { params: Promise<{ league: string }> };
 
@@ -76,17 +75,14 @@ export default async function LeagueFixturesPage({ params }: Props) {
     <div className={landing.page}>
       <a className={landing.skip} href="#football">ข้ามไปยังเนื้อหา</a>
       <SiteHeader items={NAV} current="/football" />
-      <main id="football" className={guide.main}>
-        <nav aria-label="breadcrumb" className={guide.crumbs}>
-          <ol><li><Link href="/">หน้าแรก</Link></li><li><Link href="/football">โปรแกรมบอล</Link></li><li aria-current="page">{page.name}</li></ol>
-        </nav>
-        <header className={guide.indexHead}>
-          <p className={guide.topic}>{page.full} · {page.en}</p>
-          <h1>โปรแกรมบอล{page.name} {month} (เวลาไทย)</h1>
-          <p>
-            ตารางแข่งขัน{page.full}ทุกนัดของเดือน{month} พร้อมวันและเวลาเตะเป็นเวลาไทย
-            {next ? ` นัดถัดไปคือ ${next.home} พบ ${next.away} ${thDay(next.startsAt)} เวลา ${thTime(next.startsAt)} น.` : ""}
-          </p>
+      <main id="football">
+        <FootballHero
+          crumbs={[{ href: "/", text: "หน้าแรก" }, { href: "/football", text: "โปรแกรมบอล" }, { text: page.name }]}
+          eyebrow={`${page.full} · ${page.en}`}
+          title={`โปรแกรมบอล${page.name}`}
+          highlight={`${month} เวลาไทย`}
+          lead={<>ตารางแข่งขัน{page.full}ทุกนัดของเดือน{month} พร้อมวันและเวลาเตะเป็นเวลาไทย{next ? ` นัดถัดไปคือ ${next.home} พบ ${next.away} ${thDay(next.startsAt)} เวลา ${thTime(next.startsAt)} น.` : ""}</>}
+        >
           {sum && (
             <ul className={styles.stats}>
               <li><strong>{sum.total}</strong>นัดในเดือนนี้</li>
@@ -95,23 +91,20 @@ export default async function LeagueFixturesPage({ params }: Props) {
             </ul>
           )}
           {feed && <p className={styles.updated}>อัปเดตล่าสุด {thDay(new Date(feed.updatedAt).toISOString())} {thTime(new Date(feed.updatedAt).toISOString())} น.</p>}
-        </header>
+        </FootballHero>
 
-        <section className={styles.section} aria-labelledby="fixtures">
-          <h2 id="fixtures">โปรแกรม{page.name}นัดที่เหลือเดือนนี้</h2>
-          <FixtureTable matches={sum?.upcoming ?? []} showLeague={false}
-            empty={feed ? `ไม่มีนัด${page.name}ที่เหลือในเดือน${month}` : "กำลังอัปเดตโปรแกรม กรุณาลองใหม่อีกครั้งในไม่กี่นาที"} />
-        </section>
+        <div className={styles.main}>
+          <Section id="fixtures" eyebrow={`${page.name}เดือนนี้`} title={`โปรแกรม${page.name}นัดที่เหลือ`}>
+            <FixtureTable matches={sum?.upcoming ?? []} showLeague={false}
+              empty={feed ? `ไม่มีนัด${page.name}ที่เหลือในเดือน${month}` : "กำลังอัปเดตโปรแกรม กรุณาลองใหม่อีกครั้งในไม่กี่นาที"} />
+          </Section>
 
-        <section className={styles.section} aria-labelledby="faq">
-          <h2 id="faq">คำถามที่พบบ่อย</h2>
-          <dl className={styles.faq}>{faq.map((f) => <div key={f.q}><dt>{f.q}</dt><dd>{f.a}</dd></div>)}</dl>
-        </section>
+          <Section id="other" eyebrow="ลีกอื่น" title="โปรแกรมบอลลีกอื่น">
+            <LeagueNav current={page.slug} counts={counts} />
+          </Section>
+        </div>
 
-        <section className={styles.section} aria-labelledby="other">
-          <h2 id="other">โปรแกรมบอลลีกอื่น</h2>
-          <LeagueNav current={page.slug} counts={counts} />
-        </section>
+        <FaqBlock intro={`เรื่องที่คนถามบ่อยเกี่ยวกับโปรแกรม${page.name}`} items={faq} />
       </main>
       <SiteFooter items={NAV} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />

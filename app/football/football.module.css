@@ -1,16 +1,29 @@
-.section { margin-top: 34px; }
-.section > h2 { margin: 0 0 6px; font-size: clamp(22px, 2.4vw, 30px); }
-.section > p { margin: 0 0 16px; color: var(--muted); line-height: 1.7; }
-.stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
-.stats li { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; color: var(--muted); }
-.stats strong { color: var(--gold); margin-right: 4px; }
-.leagues { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.leagues a { display: grid; gap: 6px; height: 100%; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: #ffffff06; color: var(--ink); }
-.leagues a:hover { border-color: var(--gold); }
+/* /football pages — inside landing.module.css `.page`; reuses its hero, eyebrow, blockHead, faq and fixture styles */
+.heroInner { width: var(--width); margin-inline: auto; padding: clamp(20px, 3vw, 36px) 0 clamp(40px, 5vw, 72px); }
+.heroInner .kicker { margin: 0; color: var(--gold); font-size: 15px; }
+.heroInner h1 { max-width: 15em; margin-top: 4px; }
+.heroInner .lead { max-width: 46em; margin: 14px 0 0; line-height: 1.6; }
+.crumbs ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 clamp(20px, 3vw, 36px); padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.crumbs li:not(:last-child)::after { content: "›"; margin-left: 6px; opacity: .6; }
+.crumbs a { color: var(--muted); }
+.crumbs a:hover { color: var(--gold); }
+.crumbs [aria-current] { color: var(--ink); }
+
+.main { width: var(--width); margin-inline: auto; padding-bottom: clamp(56px, 7vw, 112px); }
+.section { margin-top: clamp(48px, 6vw, 96px); }
+
+.stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 0; padding: 0; list-style: none; }
+.stats li { padding: 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: #ffffff07; color: var(--muted); font-size: 15px; }
+.stats strong { margin-right: 6px; color: var(--gold); font-size: 18px; }
+.heroInner .updated { margin: 14px 0 0; font-size: 13px; }
+
+.leagues { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.leagues a { display: grid; gap: 6px; height: 100%; padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(160deg, #2e1a3c, #1a1023); color: var(--ink); transition: border-color .2s ease, transform .2s ease; }
+.leagues a:hover { border-color: #f3c36c66; transform: translateY(-2px); }
 .leagues strong { font-size: 17px; }
-.leagues span { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.leagues span { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .leagues [aria-current] { border-color: var(--gold); }
-.faq { margin: 0; }
-.faq dt { margin-top: 16px; font-weight: 700; }
-.faq dd { margin: 6px 0 0; color: var(--muted); line-height: 1.7; }
-.updated { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+
+.faqBlock { margin-top: clamp(56px, 7vw, 112px); }
+@media (max-width: 760px) { .faqBlock > div { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .leagues a { transition: none; } .leagues a:hover { transform: none; } }

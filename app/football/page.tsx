@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/landing/SiteChrome";
 import FixtureTable from "@/components/football/FixtureTable";
 import { FOOTBALL_PAGES, leagueSummary, monthCalendar, thDay, thMonth, thTime, tonight } from "@/lib/football-pages";
 import { upcomingFixtures } from "@/lib/live-football/fixtures-view";
 import { seoOrigin } from "@/lib/seo-origin";
 import landing from "@/app/landing.module.css";
-import guide from "@/app/guide/guide.module.css";
 import styles from "./football.module.css";
 import LeagueNav, { NAV } from "./LeagueNav";
+import { FaqBlock, FootballHero, Section } from "./Parts";
 
 const title = "โปรแกรมบอลวันนี้ ตารางบอลคืนนี้ 5 ลีกหลัก เวลาไทย | SNAKE168";
 const description = "โปรแกรมบอลวันนี้และตารางบอลคืนนี้ พรีเมียร์ลีก ลาลีกา เซเรียอา บุนเดสลีกา และยูฟ่า แชมเปียนส์ลีก บอกเวลาเตะเป็นเวลาไทย อัปเดตอัตโนมัติทุกวัน";
@@ -51,39 +50,34 @@ export default async function FootballIndex() {
     <div className={landing.page}>
       <a className={landing.skip} href="#football">ข้ามไปยังเนื้อหา</a>
       <SiteHeader items={NAV} current="/football" />
-      <main id="football" className={guide.main}>
-        <nav aria-label="breadcrumb" className={guide.crumbs}>
-          <ol><li><Link href="/">หน้าแรก</Link></li><li aria-current="page">โปรแกรมบอล</li></ol>
-        </nav>
-        <header className={guide.indexHead}>
-          <p className={guide.topic}>โปรแกรมฟุตบอล · {thMonth(now)}</p>
-          <h1>โปรแกรมบอลวันนี้ ตารางบอลคืนนี้ (เวลาไทย)</h1>
-          <p>ตารางแข่งขันฟุตบอล 5 ลีกหลัก พรีเมียร์ลีก ลาลีกา เซเรียอา บุนเดสลีกา และยูฟ่า แชมเปียนส์ลีก แสดงเวลาเตะเป็นเวลาไทย อัปเดตอัตโนมัติ</p>
+      <main id="football">
+        <FootballHero
+          crumbs={[{ href: "/", text: "หน้าแรก" }, { text: "โปรแกรมบอล" }]}
+          eyebrow={`โปรแกรมฟุตบอล · ${thMonth(now)}`}
+          title="โปรแกรมบอลวันนี้"
+          highlight="ตารางบอลคืนนี้ เวลาไทย"
+          lead="ตารางแข่งขันฟุตบอล 5 ลีกหลัก พรีเมียร์ลีก ลาลีกา เซเรียอา บุนเดสลีกา และยูฟ่า แชมเปียนส์ลีก บอกเวลาเตะเป็นเวลาไทย อัปเดตอัตโนมัติ"
+        >
           {feed && <p className={styles.updated}>อัปเดตล่าสุด {thDay(new Date(feed.updatedAt).toISOString())} {thTime(new Date(feed.updatedAt).toISOString())} น.</p>}
-        </header>
+        </FootballHero>
 
-        <section className={styles.section} aria-labelledby="tonight">
-          <h2 id="tonight">บอลคืนนี้</h2>
-          <p>นัดตั้งแต่ตอนนี้ถึงเที่ยงวันพรุ่งนี้ รวมนัดดึกหลังเที่ยงคืน</p>
-          <FixtureTable matches={night} empty={feed ? "คืนนี้ไม่มีนัดใน 5 ลีกหลัก ดูนัดถัดไปด้านล่าง" : "กำลังอัปเดตโปรแกรม กรุณาลองใหม่อีกครั้งในไม่กี่นาที"} />
-        </section>
+        <div className={styles.main}>
+          <Section id="tonight" eyebrow="บอลวันนี้มีคู่ไหนบ้าง" title="บอลคืนนี้" intro="นัดตั้งแต่ตอนนี้ถึงเที่ยงวันพรุ่งนี้ รวมนัดดึกหลังเที่ยงคืน">
+            <FixtureTable matches={night} empty={feed ? "คืนนี้ไม่มีนัดใน 5 ลีกหลัก ดูนัดถัดไปด้านล่าง" : "กำลังอัปเดตโปรแกรม กรุณาลองใหม่อีกครั้งในไม่กี่นาที"} />
+          </Section>
 
-        {later.length > 0 && (
-          <section className={styles.section} aria-labelledby="next">
-            <h2 id="next">โปรแกรมบอลนัดถัดไป</h2>
-            <FixtureTable matches={later} empty="" />
-          </section>
-        )}
+          {later.length > 0 && (
+            <Section id="next" eyebrow="นัดถัดไป" title="โปรแกรมบอลนัดถัดไป">
+              <FixtureTable matches={later} empty="" />
+            </Section>
+          )}
 
-        <section className={styles.section} aria-labelledby="by-league">
-          <h2 id="by-league">โปรแกรมบอลทั้งเดือน แยกรายลีก</h2>
-          <LeagueNav counts={counts} />
-        </section>
+          <Section id="by-league" eyebrow="แยกรายลีก" title="โปรแกรมบอลทั้งเดือน แยกรายลีก">
+            <LeagueNav counts={counts} />
+          </Section>
+        </div>
 
-        <section className={styles.section} aria-labelledby="faq">
-          <h2 id="faq">คำถามที่พบบ่อย</h2>
-          <dl className={styles.faq}>{faq.map((f) => <div key={f.q}><dt>{f.q}</dt><dd>{f.a}</dd></div>)}</dl>
-        </section>
+        <FaqBlock intro="เรื่องที่คนถามบ่อยเกี่ยวกับโปรแกรมบอล" items={faq} />
       </main>
       <SiteFooter items={NAV} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
