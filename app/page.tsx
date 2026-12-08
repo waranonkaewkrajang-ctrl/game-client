@@ -1,3 +1,4 @@
+import { BRAND_ALIASES } from "@/lib/brand";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -16,7 +17,7 @@ import { seoOrigin } from "@/lib/seo-origin";
 import styles from "./landing.module.css";
 
 const title = "SNAKE168 | หมวดเกม ค่ายเกม ตารางฟุตบอล และการใช้งานบนมือถือ";
-const description = `สำรวจหมวดเกมของ SNAKE168 กว่า ${CATALOGUE.games.toLocaleString("th-TH")} เกมจากมากกว่า ${CATALOGUE.providers} ค่าย เช็กโปรแกรมฟุตบอลลีกหลัก และดูวิธีใช้งานบนมือถือ Android และ iPhone`;
+const description = `สำรวจหมวดเกมของ SNAKE168 (SN168 · สเนค168) กว่า ${CATALOGUE.games.toLocaleString("th-TH")} เกมจากมากกว่า ${CATALOGUE.providers} ค่าย เช็กโปรแกรมฟุตบอลลีกหลัก และดูวิธีใช้งานบนมือถือ Android และ iPhone`;
 
 export function generateMetadata(): Metadata {
   return {
@@ -52,6 +53,12 @@ const navigation = [
 ];
 
 const questions = [
+  {
+    question: "SN168, สเนค168 และสเนค1168 คือเว็บเดียวกับ SNAKE168 ไหม?",
+    answer: "ใช่ SN168, SNAKE1168, สเนค168 และสเนค1168 เป็นชื่อที่ผู้ใช้เรียกเว็บ SNAKE168 เว็บเดียวกัน เว็บหลักคือ snake1168.online",
+    href: "/guide",
+    label: "อ่านคู่มือการใช้งาน",
+  },
   {
     question: "SNAKE168 มีหมวดเกมอะไรบ้าง?",
     answer: "ล็อบบี้มี 6 หมวด ได้แก่ ยอดนิยม คาสิโน สล็อต ยิงปลา เกมไพ่ และกีฬา เลือกหมวดแล้วเลือกค่ายเพื่อดูเกมที่เปิดให้บริการ",
@@ -205,14 +212,15 @@ export default async function Home() {
     "@type": "FAQPage",
     mainEntity: questions.map((q) => ({ "@type": "Question", name: q.question, acceptedAnswer: { "@type": "Answer", text: q.answer } })),
   };
-  // Site-level entity: the official name and the logo shown in the header. Only owner-confirmed facts —
-  // no alternateName / sameAs until other names or official profiles are confirmed.
+  // Site-level entity: the official name, the other names customers search for (owner-confirmed) and the
+  // header logo. No sameAs until official profiles are confirmed.
   const origin = seoOrigin();
   const organizationJsonLd = {
     "@context": "https://schema.org",
     "@type": "Organization",
     "@id": `${origin}/#organization`,
     name: "SNAKE168",
+    alternateName: BRAND_ALIASES,
     url: `${origin}/`,
     logo: `${origin}/images/logo/snake168-text-logo.webp`,
   };

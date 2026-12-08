@@ -1,3 +1,4 @@
+import { BRAND_ALIASES } from "@/lib/brand";
 import Image from "next/image";
 import Link from "next/link";
 import styles from "@/app/landing.module.css";
@@ -58,6 +59,7 @@ export function SiteFooter({ items, brandHref = "/" }: { items: NavItem[]; brand
       </div>
       <div className={styles.footerGuides}>
         <nav aria-label="คู่มือการใช้งาน"><NavLinks items={FOOTER_GUIDES} /></nav>
+        <p>SNAKE168 หรือที่เรียกว่า {BRAND_ALIASES.join(" · ")} — เว็บเดียวกัน</p>
         <p>สำหรับผู้ที่บรรลุนิติภาวะเท่านั้น · เกมมีความเสี่ยง ไม่มีการรับประกันผลได้เสีย โปรดตั้งงบและเวลาเล่นให้เหมาะสม</p>
       </div>
     </footer>
