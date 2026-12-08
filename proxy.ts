@@ -27,5 +27,7 @@ export const config = {
     "/history/:path*",
     "/spin-wheel/:path*",
     "/rewards/:path*",
+    // live football streams are for members (the homepage links here for everyone)
+    "/live/:path*",
   ],
 };
