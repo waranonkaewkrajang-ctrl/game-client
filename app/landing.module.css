@@ -460,3 +460,6 @@
 @media (prefers-reduced-motion: reduce) {
   .fixtureRow, .fixtureTabs button { transition: none; }
 }
+
+.fixturesMore { margin: 14px 0 0; text-align: right; font-size: 14px; }
+.fixturesMore a { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
