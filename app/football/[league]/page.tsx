@@ -61,13 +61,21 @@ export default async function LeagueFixturesPage({ params }: Props) {
       { "@type": "ListItem", position: 2, name: "โปรแกรมบอล", item: `${origin}/football` },
       { "@type": "ListItem", position: 3, name: `โปรแกรมบอล${page.name}`, item: url },
     ] },
-    { "@context": "https://schema.org", "@type": "ItemList", name: `โปรแกรมบอล${page.name} ${month}`, itemListElement: (sum?.upcoming ?? []).slice(0, 30).map((m, i) => ({
-      "@type": "ListItem", position: i + 1,
-      item: { "@type": "SportsEvent", name: `${m.home} vs ${m.away}`, startDate: m.startsAt, sport: "Soccer",
-        eventStatus: m.status.startsWith("เลื่อน") ? "https://schema.org/EventPostponed" : "https://schema.org/EventScheduled",
-        homeTeam: { "@type": "SportsTeam", name: m.home }, awayTeam: { "@type": "SportsTeam", name: m.away },
-        superEvent: { "@type": "SportsEvent", name: page.en } },
-    })) },
+    // Google Event rules: every event needs startDate + location, so only matches whose stadium is known are marked up.
+    { "@context": "https://schema.org", "@type": "ItemList", name: `โปรแกรมบอล${page.name} ${month}`, itemListElement: (sum?.upcoming ?? []).filter((m) => m.venue).slice(0, 30).map((m, i) => {
+      const home = { "@type": "SportsTeam", name: m.home }, away = { "@type": "SportsTeam", name: m.away };
+      return {
+        "@type": "ListItem", position: i + 1,
+        item: { "@type": "SportsEvent", name: `${m.home} vs ${m.away}`, startDate: m.startsAt, sport: "Soccer",
+          description: `${page.name}: ${m.home} พบ ${m.away} เตะ${thDay(m.startsAt)} เวลา ${thTime(m.startsAt)} น. (เวลาไทย)`,
+          eventStatus: m.status.startsWith("เลื่อน") ? "https://schema.org/EventPostponed" : "https://schema.org/EventScheduled",
+          eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+          location: { "@type": "Place", name: m.venue!.name, address: { "@type": "PostalAddress",
+            ...(m.venue!.city ? { addressLocality: m.venue!.city } : {}), ...(m.venue!.country ? { addressCountry: m.venue!.country } : {}) } },
+          homeTeam: home, awayTeam: away, performer: [home, away],
+          organizer: { "@type": "SportsOrganization", name: page.en } },
+      };
+    }) },
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
   ];
 
