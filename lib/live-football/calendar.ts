@@ -2,6 +2,8 @@ export type CalendarMatch = {
   id: string; home: string; away: string; homeLogo: string | null; awayLogo: string | null;
   league: string; startsAt: string; day: string; status: string; timeConfirmed: boolean;
   homeTeamId?: string; awayTeamId?: string; leagueCode?: string;
+  /** stadium from the feed, for Event structured data (location) */
+  venue?: { name: string; city?: string; country?: string };
 };
 export type CalendarFeed = { month: string; matches: CalendarMatch[]; updatedAt: number; unavailable: string[] };
 export const calendarLeagues = {
@@ -33,8 +35,10 @@ export function parseCalendar(payload: unknown, league: string, month: string): 
     const state = text(type.state), statusName = text(type.name);
     const status = /POSTPONED|CANCELED|CANCELLED|SUSPENDED/.test(statusName) ? 'เลื่อน / ระงับการแข่งขัน'
       : type.completed === true || state === 'post' ? 'จบการแข่งขัน' : state === 'in' ? 'กำลังแข่งขัน' : 'ยังไม่เริ่มแข่ง';
+    const rawVenue = record(competition.venue), venueAddress = record(rawVenue.address);
+    const venue = text(rawVenue.fullName) ? { name: text(rawVenue.fullName), city: text(venueAddress.city) || undefined, country: text(venueAddress.country) || undefined } : undefined;
     return [{ id: `espn:${String(event.id)}`, home: text(home.displayName), away: text(away.displayName),
       homeTeamId: /^[0-9]+$/.test(String(home.id)) ? String(home.id) : undefined, awayTeamId: /^[0-9]+$/.test(String(away.id)) ? String(away.id) : undefined, leagueCode: Object.entries(calendarLeagues).find(([, title]) => title === league)?.[0],
-      homeLogo: badge(home.logo), awayLogo: badge(away.logo), league, startsAt, day, status, timeConfirmed: competition.timeValid === true }];
+      homeLogo: badge(home.logo), awayLogo: badge(away.logo), league, startsAt, day, status, timeConfirmed: competition.timeValid === true, venue }];
   });
 }
