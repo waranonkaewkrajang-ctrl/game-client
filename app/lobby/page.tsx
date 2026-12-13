@@ -75,6 +75,9 @@ export default function LobbyPage() {
   const [recentGames, setRecentGames] = useState<RecentGame[]>([]);
   const [loadingRecent, setLoadingRecent] = useState(false);
   const [productImages, setProductImages] = useState<Record<string, ProductImage>>({});
+  // false until /games/product-images has answered (either way): provider cards show a shimmer, not the name label
+  const [productImagesReady, setProductImagesReady] = useState(false);
+  const providerImage = (id: string) => (productImagesReady ? productImages[id]?.image_url ?? null : undefined);
   // kept from the original implementation (derived from GET /games)
   const [, setGameCategories] = useState<{ id: string; label: string; count: number }[]>([]);
   const [banners, setBanners] = useState<BannerLike[]>([]);
@@ -94,7 +97,7 @@ export default function LobbyPage() {
   useEffect(() => {
     api.get("/games/product-images").then((res) => {
       if (res.data.status === "success") setProductImages(res.data.data || {});
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => setProductImagesReady(true));
   }, []);
 
   const fetchGames = (productId?: string) => {
@@ -484,7 +487,7 @@ export default function LobbyPage() {
                     <ProviderCard
                       key={`room-${p.id}`}
                       id={p.id}
-                      imageUrl={productImages[p.id]?.image_url}
+                      imageUrl={providerImage(p.id)}
                       gameCount={p.count}
                       gamesLabel={t("lobby.games")}
                       playLabel={t("lobby.playNow")}
@@ -514,7 +517,7 @@ export default function LobbyPage() {
                   <ProviderCard
                     key={`slot-${p.id}`}
                     id={p.id}
-                    imageUrl={productImages[p.id]?.image_url}
+                    imageUrl={providerImage(p.id)}
                     gameCount={p.count}
                     gamesLabel={t("lobby.games")}
                     playLabel={t("lobby.playNow")}

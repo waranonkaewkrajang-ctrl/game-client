@@ -5,13 +5,36 @@ import styles from "./lobby.module.css";
 
 /* ---------- Image with skeleton + graceful fallback (no layout shift) ---------- */
 // fallbackSrc: tried once when src fails (provider cards → /default-provider.png); if that fails too, the text fallback shows.
+/**
+ * Card artwork with a shimmer while loading and a text label if there is no image.
+ * - src === undefined means "not known yet" (e.g. the provider-image list is still loading): only the shimmer shows
+ *   and nothing is requested. Callers pass null once they know there is no image.
+ * - Callers key this component by src, so a URL that arrives later starts a fresh load (it used to stay on the
+ *   text label for good when the card was drawn before the image list arrived).
+ * - One retry after a short pause for a dropped request before falling back.
+ */
 function CardImage({ src, alt, fallback, fallbackSrc, eager = false }: { src?: string | null; alt: string; fallback: string; fallbackSrc?: string; eager?: boolean }) {
+  const pending = src === undefined;
   const [current, setCurrent] = useState(src || fallbackSrc || null);
-  const [state, setState] = useState<"loading" | "ready" | "error">(current ? "loading" : "error");
+  const [state, setState] = useState<"loading" | "ready" | "error">(pending || current ? "loading" : "error");
+  const [retried, setRetried] = useState(false);
   const handleError = () => {
+    if (!retried && current) {
+      setRetried(true);
+      const again = `${current}${current.includes("?") ? "&" : "?"}r=1`;
+      window.setTimeout(() => setCurrent(again), 800);
+      return;
+    }
     if (fallbackSrc && current !== fallbackSrc) { setCurrent(fallbackSrc); setState("loading"); return; }
     setState("error");
   };
+  if (pending) {
+    return (
+      <span className={styles.media}>
+        <span className={styles.shimmer} aria-hidden="true" />
+      </span>
+    );
+  }
   return (
     <span className={styles.media}>
       {state === "loading" && <span className={styles.shimmer} aria-hidden="true" />}
@@ -22,6 +45,7 @@ function CardImage({ src, alt, fallback, fallbackSrc, eager = false }: { src?: s
           src={current!}
           alt={alt}
           loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
           decoding="async"
           className={`${styles.mediaImg} ${state === "ready" ? styles.mediaImgReady : ""}`}
           onLoad={() => setState("ready")}
@@ -49,7 +73,8 @@ export function ProviderCard({ id, imageUrl, gameCount, gamesLabel, eager, festi
 }) {
   return (
     <Link href={`/lobby/${id}`} className={`${styles.providerCard} ${festive ? styles.providerCardFestive : ""}`} aria-label={`${id} — ${gameCount.toLocaleString()} ${gamesLabel}`}>
-      <CardImage src={imageUrl} alt={id} fallback={id} fallbackSrc="/default-provider.png" eager={eager} />
+      {/* no fallbackSrc: /default-provider.png does not exist, it only cost a 404 before the text label */}
+      <CardImage key={imageUrl ?? String(imageUrl)} src={imageUrl} alt={id} fallback={id} eager={eager} />
       {festive && (
         <>
           <span className={styles.xmasCardSnow} aria-hidden="true" />
@@ -67,7 +92,7 @@ export function GameCard({ href, title, provider, imageUrl }: {
   return (
     <Link href={href} className={styles.card} aria-label={`${title} (${provider})`}>
       <span className={`${styles.cardFrame} ${styles.cardFrameTall}`}>
-        <CardImage src={imageUrl} alt={title} fallback={title.slice(0, 2)} />
+        <CardImage key={imageUrl ?? String(imageUrl)} src={imageUrl ?? null} alt={title} fallback={title.slice(0, 2)} />
         <span className={styles.providerTag}>{provider}</span>
         <span className={styles.cardOverlay} aria-hidden="true">
           <span className={styles.playBtn}><PlayIcon /></span>
