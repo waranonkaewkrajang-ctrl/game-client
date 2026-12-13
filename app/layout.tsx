@@ -74,7 +74,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="th" className={`${kanit.variable} ${inter.variable}`}>
       <head>
-        <link rel="icon" href="/logos.png" />
+        {/* 64×64 copy of /logos.png (4 KB instead of 240 KB, downloaded on every first visit) */}
+        <link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64" />
         {/* Backend host for the API (CORS) and the provider/game cover images (no-CORS): open both connections early so
             the first covers do not wait for DNS + TLS (~0.2 s measured). */}
         <link rel="preconnect" href="https://admintg289.sbs" />
