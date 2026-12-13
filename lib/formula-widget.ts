@@ -4,3 +4,5 @@
 // panel in a sandboxed cross-origin iframe.
 export const FORMULA_WIDGET_ORIGIN = "https://admin-formula.duckdns.org";
 export const FORMULA_WIDGET_SRC = `${FORMULA_WIDGET_ORIGIN}/w.js`;
+/** pages that never show the button (owner's request 2026-12-14: not on the login page) */
+export const FORMULA_WIDGET_HIDDEN_PATHS: ReadonlySet<string> = new Set(["/login"]);
