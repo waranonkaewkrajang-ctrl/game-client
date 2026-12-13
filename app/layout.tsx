@@ -6,6 +6,8 @@ import "./globals.css";
 import RouteShell from "@/components/landing/RouteShell";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { seoOrigin } from "@/lib/seo-origin";
+import Script from "next/script";
+import { FORMULA_WIDGET_SRC } from "@/lib/formula-widget";
 
 const TITLE = "SNAKE168 | สล็อต คาสิโนสด ยิงปลา เกมไพ่ และโปรแกรมฟุตบอล";
 const DESCRIPTION = "SNAKE168 รวมเกมจากหลายสิบค่ายในล็อบบี้เดียว ทั้งสล็อต คาสิโนสด ยิงปลา และเกมไพ่ พร้อมปฏิทินฟุตบอลลีกหลัก ใช้งานได้ทั้งคอมพิวเตอร์และมือถือ";
@@ -92,6 +94,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ServiceWorkerRegister />
         <RouteShell>{children}</RouteShell>
+        {/* Baccarat-formula floating button (our own widget service). Loaded on every page after hydration so it never
+            delays the page; its design is managed in that service's admin ("เผยแพร่"), no change needed here. */}
+        <Script id="formula-widget" src={FORMULA_WIDGET_SRC} strategy="afterInteractive" />
       </body>
     </html>
   );

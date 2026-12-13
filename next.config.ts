@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { PLAYER_HOSTS } from "./lib/live-football/model";
+import { FORMULA_WIDGET_ORIGIN } from "./lib/formula-widget";
 
 // Optional local-only football WebSocket origin (production uses same-origin /ws/football, covered by 'self').
 function wsOrigin(): string {
@@ -14,12 +15,12 @@ function wsOrigin(): string {
 // Frame sources follow PLAYER_HOSTS so a player-domain change is reflected here automatically.
 const cspReportOnly = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com", // Cloudflare Web Analytics beacon (injected by Cloudflare)
+  `script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com ${FORMULA_WIDGET_ORIGIN}`, // Cloudflare Web Analytics beacon (injected by Cloudflare) + formula widget
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   `connect-src 'self' https://admintg289.sbs ${wsOrigin()}`.trim(),
-  `frame-src ${PLAYER_HOSTS.map((host) => `https://${host}`).join(" ")}`,
+  `frame-src ${PLAYER_HOSTS.map((host) => `https://${host}`).join(" ")} ${FORMULA_WIDGET_ORIGIN}`,
   "media-src 'self' blob: https:",
   "worker-src 'self'",
   "manifest-src 'self'",
