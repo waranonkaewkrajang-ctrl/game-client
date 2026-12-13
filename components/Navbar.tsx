@@ -109,7 +109,8 @@ export default function Navbar() {
               </button>
             )}
             <Link href="/lobby" className={styles.logoLink} aria-label="SNAKE168">
-              <img src="/logo.png" alt="SNAKE168" className={styles.logo} width={96} height={48} />
+              {/* same artwork as /logo.png (582×428, 240 KB) resized to 196×144 (9 KB) for this ~65×48 slot */}
+              <img src="/images/logo/logo-nav.webp" alt="SNAKE168" className={styles.logo} width={96} height={48} />
             </Link>
           </div>
 

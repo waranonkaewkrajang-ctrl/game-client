@@ -40,6 +40,12 @@ export default function LoginPage() {
     router.replace(nextPathAfterLogin());
   }, [router]);
 
+  // fetch the page the visitor goes to after logging in while they type, so it opens at once (no extra logic:
+  // the same nextPathAfterLogin() target the login handlers push to)
+  useEffect(() => {
+    router.prefetch(nextPathAfterLogin());
+  }, [router]);
+
   const [contactLinks, setContactLinks] = useState({ line: "#", telegram: "#" });
   useEffect(() => {
     api.get("/contact-links").then((res) => setContactLinks(res.data)).catch(() => {});
