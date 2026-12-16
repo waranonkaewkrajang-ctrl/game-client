@@ -60,21 +60,6 @@ export default function ProviderRoomPage() {
     <div style={{ minHeight: "100vh", background: "transparent", paddingBottom: "70px", position: "relative", overflow: "hidden" }}>
       {/* transparent root: the site-wide mountain background (body::before in globals.css) shows through */}
 
-      {/* Dice Background */}
-      <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", zIndex: 0 }}>
-        {Array.from({ length: 20 }).map((_, i) => (
-          <div key={`dice-${i}`} style={{
-            position: "absolute",
-            top: `${(i * 7) % 100}%`,
-            left: `${(i * 11) % 100}%`,
-            fontSize: `${18 + (i % 4) * 10}px`,
-            opacity: 0.15,
-            animation: `floatDice ${22 + (i % 5) * 3}s ease-in-out infinite`,
-            animationDelay: `${i * 1.2}s`,
-            filter: "grayscale(1) brightness(1.2)",
-          }}>🎲</div>
-        ))}
-      </div>
       <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "12px 16px", position: "relative", zIndex: 1 }}>
 
         {/* Room Header */}
@@ -225,13 +210,6 @@ e.currentTarget.style.boxShadow = "0 2px 0 #450a0a, 0 3px 5px rgba(0,0,0,0.4), i
       </div>
 
       <style dangerouslySetInnerHTML={{__html: `
-        @keyframes floatDice {
-          0% { transform: translate(0, 0) rotate(0deg) scale(0.3); opacity: 0; }
-          15% { opacity: 0.1; }
-          50% { transform: translate(-10px, -15px) rotate(180deg) scale(1.8); opacity: 0.15 !important; }
-          85% { opacity: 0.1; }
-          100% { transform: translate(0, 0) rotate(360deg) scale(0.3); opacity: 0; }
-        }
         @keyframes pulse {
           0%, 100% { opacity: 0.3; }
           50% { opacity: 0.6; }
