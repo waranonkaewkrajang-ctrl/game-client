@@ -2,6 +2,8 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import styles from "./lobby.module.css";
+import logoStyles from "./ProviderGameCard.module.css";
+import { resolveProviderLogo } from "./providerLogoResolver";
 import { coverSources } from "@/lib/cover-image";
 
 /* ---------- Image with skeleton + graceful fallback (no layout shift) ---------- */
@@ -59,10 +61,6 @@ function CardImage({ src, alt, fallback, fallbackSrc, eager = false }: { src?: s
   );
 }
 
-const PlayIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-);
-
 /* ---------- Provider room card ----------
  * Same look as the provider card on /lobby main: square provider art filling the frame, no text on or under it
  * (the provider name is part of the art). Hover lifts the card; no play-button overlay. */
@@ -92,14 +90,19 @@ export function ProviderCard({ id, imageUrl, gameCount, gamesLabel, eager, festi
 export function GameCard({ href, title, provider, imageUrl }: {
   href: string; title: string; provider: string; imageUrl?: string | null;
 }) {
+  // provider logo exactly like the game cards in the provider room (ProviderGameCard); unknown ids → name as text
+  const logo = resolveProviderLogo(provider);
   return (
     <Link href={href} className={styles.card} aria-label={`${title} (${provider})`}>
       <span className={`${styles.cardFrame} ${styles.cardFrameTall}`}>
         <CardImage key={imageUrl ?? String(imageUrl)} src={imageUrl ?? null} alt={title} fallback={title.slice(0, 2)} />
-        <span className={styles.providerTag}>{provider}</span>
-        <span className={styles.cardOverlay} aria-hidden="true">
-          <span className={styles.playBtn}><PlayIcon /></span>
-        </span>
+        <span className={logoStyles.logoBackdrop} aria-hidden="true" />
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logo.src} alt={logo.name} width={logo.width} height={logo.height} className={logoStyles.logo} loading="lazy" decoding="async" />
+        ) : (
+          <span className={logoStyles.logoText}>{provider}</span>
+        )}
       </span>
       <span className={styles.gameName}>{title}</span>
     </Link>
