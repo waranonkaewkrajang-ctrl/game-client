@@ -7,6 +7,7 @@ import RouteShell from "@/components/landing/RouteShell";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { seoOrigin } from "@/lib/seo-origin";
 import FormulaWidget from "@/components/FormulaWidget";
+import { IMAGE_ORIGIN } from "@/lib/cover-image";
 
 const TITLE = "SNAKE168 | สล็อต คาสิโนสด ยิงปลา เกมไพ่ และโปรแกรมฟุตบอล";
 const DESCRIPTION = "SNAKE168 รวมเกมจากหลายสิบค่ายในล็อบบี้เดียว ทั้งสล็อต คาสิโนสด ยิงปลา และเกมไพ่ พร้อมปฏิทินฟุตบอลลีกหลัก ใช้งานได้ทั้งคอมพิวเตอร์และมือถือ";
@@ -80,6 +81,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             the first covers do not wait for DNS + TLS (~0.2 s measured). */}
         <link rel="preconnect" href="https://admintg289.sbs" />
         <link rel="preconnect" href="https://admintg289.sbs" crossOrigin="anonymous" />
+        {/* image subdomain (covers, behind Cloudflare) — only when NEXT_PUBLIC_IMAGE_ORIGIN is set at build time */}
+        {IMAGE_ORIGIN && <link rel="preconnect" href={IMAGE_ORIGIN} />}
       {/* 🆕 Structured Data */}
         <script
           type="application/ld+json"

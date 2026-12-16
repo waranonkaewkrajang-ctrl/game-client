@@ -1,5 +1,6 @@
 import type { SyntheticEvent } from "react";
 import { resolveProviderLogo } from "./providerLogoResolver";
+import { coverSources } from "@/lib/cover-image";
 import styles from "./ProviderGameCard.module.css";
 
 export interface ProviderGameCardProps {
@@ -53,6 +54,7 @@ export function ProviderGameCardSkeleton() {
  */
 export default function ProviderGameCard({ title, imageUrl, productId, category, onLaunch, favorite, onToggleFavorite, eager, onCoverLoad }: ProviderGameCardProps) {
   const logo = resolveProviderLogo(productId, category);
+  const cover = coverSources(imageUrl);
   const handleLoad = (e: SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) onCoverLoad?.(img.naturalWidth, img.naturalHeight);
@@ -63,14 +65,16 @@ export default function ProviderGameCard({ title, imageUrl, productId, category,
       <button type="button" className={styles.launch} onClick={onLaunch} aria-label={`เล่น ${title} (${productId})`}>
         <span className={styles.frame}>
           <span className={styles.cover}>
-            {imageUrl ? (
+            {cover ? (
               // remote API artwork, shown as delivered (no optimiser re-encode); the box reserves its space
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={imageUrl}
+                src={cover.src}
+                srcSet={cover.srcSet}
                 alt={title}
                 className={styles.coverImg}
                 loading={eager ? "eager" : "lazy"}
+                fetchPriority={eager ? "high" : "auto"}
                 decoding="async"
                 onLoad={handleLoad}
               />

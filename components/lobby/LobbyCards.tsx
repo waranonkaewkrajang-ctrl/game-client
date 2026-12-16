@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import styles from "./lobby.module.css";
+import { coverSources } from "@/lib/cover-image";
 
 /* ---------- Image with skeleton + graceful fallback (no layout shift) ---------- */
 // fallbackSrc: tried once when src fails (provider cards → /default-provider.png); if that fails too, the text fallback shows.
@@ -35,6 +36,7 @@ function CardImage({ src, alt, fallback, fallbackSrc, eager = false }: { src?: s
       </span>
     );
   }
+  const sources = state !== "error" && current ? coverSources(current) : null;
   return (
     <span className={styles.media}>
       {state === "loading" && <span className={styles.shimmer} aria-hidden="true" />}
@@ -42,7 +44,8 @@ function CardImage({ src, alt, fallback, fallbackSrc, eager = false }: { src?: s
         <span className={styles.mediaFallback} aria-hidden="true">{fallback}</span>
       ) : (
         <img
-          src={current!}
+          src={sources?.src ?? current!}
+          srcSet={sources?.srcSet}
           alt={alt}
           loading={eager ? "eager" : "lazy"}
           fetchPriority={eager ? "high" : "auto"}
